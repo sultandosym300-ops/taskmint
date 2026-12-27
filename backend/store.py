@@ -76,6 +76,8 @@ class Store:
             db.executescript(SCHEMA)
             from backend.autonomy import SCHEMA as AUTONOMY_SCHEMA
             db.executescript(AUTONOMY_SCHEMA)
+            from backend.phase5_schema import PHASE5_SCHEMA
+            db.executescript(PHASE5_SCHEMA)
 
     def acquire_supervisor(self):
         # An OS lock is released when the server exits, even after a hard stop.

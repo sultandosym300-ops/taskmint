@@ -60,6 +60,8 @@ class Supervisor:
             self.store.recover()
             from backend.benchmarks import Benchmarks
             Benchmarks(self.store).recover()
+            from research.orchestrator import Orchestrator
+            Orchestrator(self.store).recover_expired_all()
             self.thread.start()
         except Exception:
             self.lease.close()
@@ -94,6 +96,7 @@ class Supervisor:
     def execute_benchmark(self, job):
         from backend.benchmarks import Benchmarks
         jobs = Benchmarks(self.store)
+        from backend.process_limits import CapabilityUnavailable, launch_limited
         env = os.environ.copy()
         for name in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
             env[name] = '1'
@@ -107,8 +110,18 @@ class Supervisor:
             donors=4*len(config['families']) if config['memory_warmup'] else 0
             allowance=(estimate_case_count(config)*len(config['methods'])+donors)*config['seconds']+120
         deadline = monotonic() + allowance
+        process_limit = None
         try:
-            child = subprocess.Popen([sys.executable, '-m', 'workers.benchmark', str(self.store.path), job['id']], cwd=ROOT, env=env)
+            command = [sys.executable, '-m', 'workers.benchmark', str(self.store.path), job['id']]
+            if config.get('hard_memory_limit_bytes'):
+                child, process_limit = launch_limited(command, cwd=ROOT, env=env,
+                    memory_bytes=int(config['hard_memory_limit_bytes']), cpu_seconds=float(config.get('hard_cpu_seconds', allowance)))
+            else:
+                child = subprocess.Popen(command, cwd=ROOT, env=env)
+        except CapabilityUnavailable as exc:
+            log.error('Hard process-tree limits unavailable for benchmark %s: %s', job['id'], exc)
+            jobs.finish(job['id'], error='Required OS process-tree resource enforcement is unavailable; worker was not started')
+            return
         except OSError:
             log.exception('Unable to start the research worker')
             jobs.finish(job['id'], error='Unable to start the local research worker')
@@ -126,6 +139,8 @@ class Supervisor:
                     break
         finally:
             terminate_family(child)
+            if process_limit:
+                process_limit.close()
         jobs.finish(job['id'], error='Benchmark worker exited before completing its report')
 
     def execute(self, job):

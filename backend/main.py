@@ -96,6 +96,8 @@ def create_app(db_path=None, serve_frontend=True):
     app = FastAPI(title="TaskMint API", version="1.1.0", lifespan=lifespan, openapi_url=f"{API}/schema")
     from backend.benchmarks import router as benchmark_router
     app.include_router(benchmark_router(store))
+    from backend.research_api import router as research_router
+    app.include_router(research_router(store))
     from backend.repair_studies import router as repair_router
     app.include_router(repair_router(store))
     from backend.autonomy import router as autonomy_router

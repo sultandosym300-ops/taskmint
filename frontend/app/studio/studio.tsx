@@ -22,6 +22,7 @@ import {
 import { Brand } from "../brand";
 import Benchmark from "./benchmark";
 import Scientist from "./scientist";
+import ResearchSessions from "./research-sessions";
 import Improve, { ReliableMemory } from "./improve";
 import CreateAI from "./create-ai";
 import PhysicalWorlds from "./physical-worlds";
@@ -70,6 +71,7 @@ const navigation = [
   ["diagnostics", "Diagnostics", Microscope],
   ["lab", "Experiment Lab", FlaskConical],
   ["benchmark", "Research Benchmark", FlaskConical],
+  ["research-sessions", "Research Sessions", FlaskConical],
   ["scientist", "AI Repair Scientist", Microscope],
   ["training", "Live Training", Activity],
   ["memory", "Repair Memory", ListTree],
@@ -100,6 +102,8 @@ const subtitles: Record<Section, string> = {
   lab: "Set the metric and resource limits before opening any held-out data.",
   benchmark:
     "Compare improvement methods under a frozen protocol and equal resource ceilings.",
+  "research-sessions":
+    "Create auditable assisted sessions and inspect persisted evidence gaps.",
   scientist:
     "Investigate failure hypotheses, compare controlled repairs and inspect independent evidence.",
   training: "Watch measurements from the worker as it trains each candidate.",
@@ -743,6 +747,7 @@ export default function Studio() {
             section === "verification") && <CreateAI view={section} />}
           {section === "physical-worlds" && <PhysicalWorlds />}
           {section === "benchmark" && <Benchmark />}
+          {section === "research-sessions" && <ResearchSessions />}
           {section === "scientist" && <Scientist />}
           {section === "documentation" && (
             <section className="panel stack">
