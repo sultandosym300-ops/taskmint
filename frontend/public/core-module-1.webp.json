@@ -1,0 +1,11 @@
+{
+  "prompt": "Original TaskMint Three.js product render; same Core design with increased raster density, antialiasing and rounded-surface subdivisions.",
+  "source": [
+    "frontend/app/core-view.tsx",
+    "scripts/render-core.mjs"
+  ],
+  "createdAt": "2026-11-29T09:24:00.569993+00:00",
+  "renderDeviceScaleFactor": 3,
+  "webpQuality": 98,
+  "asset": "core-module-1.webp"
+}

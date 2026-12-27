@@ -1,0 +1,6 @@
+examples/research-benchmark/report.csv -text
+examples/research-followup/report.csv -text
+examples/repair-scientist/report.csv -text
+examples/repair-natural/report.csv -text
+examples/repair-scientist/execution-source/** -text
+examples/** -text

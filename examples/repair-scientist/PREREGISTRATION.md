@@ -1,0 +1,13 @@
+# TaskMint 3.0 exploratory protocol, fixed before final evaluation
+
+The attached configuration defines 108 controlled case/model/seed combinations and eight arms, hence 864 final evaluations. Seeds 101, 211 and 307 generate fresh samples per controlled recipe. Families are a one-hidden-layer ReLU MLP and linear SGD. The same original checkpoint is copied within every comparison. Initial training defects are documented separately from data defects. Function-preserving capacity changes may alter parameter counts and are recorded as interventions, not identical final architectures.
+
+Seven requested failure modes plus poor calibration, a declared unavailable-at-inference feature and clean controls are included. Class imbalance and calibration apply only to classification. Ground-truth recipes and corrupt-label indices are withheld from the planner and used only by the final diagnostic scorer. A recipe does not guarantee it is the sole realized failure. No oracle label or unavailable feature is supplied as a repair.
+
+The eight arms are Original, fixed fine-tuning, seeded Optuna, a data-centric baseline, TaskMint 2.0, TaskMint 3.0 cold/full, and a specialist positive control. The specialist is explicitly given the injected defect type, but no oracle labels, and therefore has an information advantage. Data-centric filtering/robust weighting remains available as an ordinary baseline. Optuna searches the same admissible repair-action domain and uses a startup trial followed by TPE; one precommitted fine-tuning control is part of the shared three-trial cap.
+
+Each arm has three attempts, twelve epochs per attempt, and an inclusive two-second CPU/wall ceiling. Fixed fine-tuning has one continuous run capped at 36 epochs. Diagnostics, OOF fits, selection and calibration are charged; shared initialization, proof and independent donor construction are separately reported. Atomic operations can overshoot and actual costs must be inspected.
+
+An independently configured companion study in ../repair-natural uses the same two families and three seeds on measured Diabetes, Breast Cancer and Wine data, seven ordinary arms and 126 evaluations. Causes in those datasets are unknown; their diagnoses are observational, not scored against invented truth. Their resplits overlap.
+
+Both studies are exploratory and are frozen before their execution. Their datasets, seeds, budgets, decision thresholds and methods will not be tuned after observing final test losses. All losses, failures, abstentions and unsupported diagnoses will be retained. Neither diagnosis accuracy nor a validation control benefit establishes universal causal repair intelligence.

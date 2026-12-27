@@ -1,0 +1,11 @@
+{
+  "datasets": ["diabetes", "breast_cancer", "wine"],
+  "seeds": [11, 23, 37, 53, 71],
+  "methods": ["original", "finetune", "optuna", "taskmint_cold", "taskmint_full", "taskmint_no_targeting"],
+  "trials": 4,
+  "epochs": 20,
+  "seconds": 5,
+  "hidden": 16,
+  "metric": "auto",
+  "memory_warmup": true
+}

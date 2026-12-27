@@ -1,0 +1,72 @@
+[
+  {
+    "path": "examples/repair-scientist/config.json",
+    "sha256": "fab3f9b4be837176bf6ae350dff40adbdfa3fb3791027c968b1680ba9795e1b9",
+    "bytes": 656
+  },
+  {
+    "path": "examples/repair-scientist/frozen-config.json",
+    "sha256": "6afbba7c1620e5111179f5be4673501c6585413b950b01b1a4b43be030d2b52e",
+    "bytes": 793
+  },
+  {
+    "path": "examples/repair-scientist/frozen-code.json",
+    "sha256": "50cbc55e8f0bdb1a72b82816ae86acc8b29a99828f2d6e1cfdf63290b721b2e0",
+    "bytes": 842
+  },
+  {
+    "path": "examples/repair-scientist/report-recorded.json",
+    "sha256": "fad7b7807431ce6f35a5c99d8fc135fe909950430b1698ff9ddae1a301f4801a",
+    "bytes": 25674320
+  },
+  {
+    "path": "examples/repair-scientist/report.json",
+    "sha256": "c92928b961002717d8a2fe8b2b23b41c6898b493a64711f080504d7b039f8322",
+    "bytes": 25746509
+  },
+  {
+    "path": "examples/repair-scientist/report.csv",
+    "sha256": "9ed52dc0f5a178ccb5f5ca08b5d5fb8c7a2d7fbe2aeab39aa7180d961c256991",
+    "bytes": 9860515
+  },
+  {
+    "path": "examples/repair-scientist/report.pdf",
+    "sha256": "bba25ff5379b561b99915f1237438455c57930928b01e99355a017314c94dc04",
+    "bytes": 39572
+  },
+  {
+    "path": "examples/repair-natural/config.json",
+    "sha256": "a23fae8b64697f870f73a5e0d686bfb82f5f4929529fc94d2c2e241fe9fd9c90",
+    "bytes": 594
+  },
+  {
+    "path": "examples/repair-natural/frozen-config.json",
+    "sha256": "24e88a3854737ad437f0751bafdda9d4b9e866196e4a24453309de3a54f82b7c",
+    "bytes": 715
+  },
+  {
+    "path": "examples/repair-natural/frozen-code.json",
+    "sha256": "50cbc55e8f0bdb1a72b82816ae86acc8b29a99828f2d6e1cfdf63290b721b2e0",
+    "bytes": 842
+  },
+  {
+    "path": "examples/repair-natural/report-recorded.json",
+    "sha256": "299dddd35eab538f8a0f1a430890e7236c89d169fa5321ea7871efc8476f1770",
+    "bytes": 3996400
+  },
+  {
+    "path": "examples/repair-natural/report.json",
+    "sha256": "f965a8b7314b7dd0862f2fe0d06d70676c76317b607bbe12cb477d77fa1a8e16",
+    "bytes": 4003697
+  },
+  {
+    "path": "examples/repair-natural/report.csv",
+    "sha256": "9c3d5b88478baf4d2118138814ee783b70b4853823b2bb732f224977ba40b023",
+    "bytes": 1537295
+  },
+  {
+    "path": "examples/repair-natural/report.pdf",
+    "sha256": "0a8541b8d0c08609efb825e376e5a0bd05961b89828a02a9460c3a32d667fe03",
+    "bytes": 9624
+  }
+]

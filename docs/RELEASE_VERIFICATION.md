@@ -1,0 +1,12 @@
+# TaskMint 2.0 release verification
+
+- Existing baseline before edits: 20 Python tests passed.
+- Final Python suite: 43 passed, no skips. Includes research selection/reproducibility/budget tests, diagnostic edge cases, HTTP tenancy/exports/cancellation, secure ownership assignment and the optional Torch adapter.
+- Browser: original 13 applicable scenarios passed; two pre-existing duplicate account-isolation cases remain intentionally skipped on tablet/mobile. Three new benchmark scenarios initially exposed an exact-label selector problem in the test. After switching to the accessible combobox role, the final three scenarios passed on desktop/tablet/mobile, including actual training, views, all downloads and persistent history. Total applicable passed: 16.
+- Production Next.js static export and strict TypeScript compilation passed. No landing page redesign was performed.
+- The first batched visual inspection caught native unstyled benchmark fields, invisible bars from a wrong token name and mobile overflow. One correction batch reused existing field tokens and constrained layout. The confirmation captures in `.impeccable/review/benchmark/` show no horizontal overflow or page errors across all four evidence views. One detector invocation returned `[]`.
+- Main study: 90 final evaluations; separately preregistered exploratory follow-up: 75. Their authoritative JSON/CSV values were retained. PDF presentation was formatted after measurement, rendered through Poppler and inspected. Evidence hashes are recorded in REPRODUCIBILITY.md.
+- CUDA: actual Torch adapter training/copy/reset tested on installed CPU Torch. The detected RTX 3060 has no installed CUDA-enabled Torch runtime; actual CUDA execution was not tested. No speedup is claimed.
+- The original local database retains six artifacts and three completed runs. No test account or owner assignment was added to it. Old data remains quarantined pending explicit local administrator assignment. QA used a separate database. The shareable archive uses an empty account/data database plus bundled non-private research evidence.
+
+The scientific outcome is not a test-suite assertion: the measured experiments did not establish reliable superiority over Optuna. Memory did not change the primary selected results; targeting and the exploration follow-up showed no robust benefit. All public claims must preserve these distinctions.

@@ -1,0 +1,11 @@
+{
+  "repair3/__init__.py": "f57908ee9c5318f498d8d54f2478f97014eaa7a7523f4177dfb3d151a7bf904d",
+  "repair3/adapters.py": "6c8ae0df99c51d02471d42acdce3538fe97137ace169768f5cdc7217236d1859",
+  "repair3/data.py": "1a56272060adba76903325056a2ff1c6f1e75d56001818c90321b5ec2b1aeae4",
+  "repair3/diagnosis.py": "7ef33be30d99f6c6696195b7f7638af744821e1d86177b579e2dc201503f2593",
+  "repair3/engine.py": "57d8c57143db4cdc4b4f3c2291a0e059889b64aedc2716b60a8597a7bb557943",
+  "repair3/memory.py": "56efa46726aa7196ac9b29cf2586acaca76825080ec7d1fc57f6eb5737f25da3",
+  "repair3/runner.py": "ab2a9c6530fd2fa79d4d2aebbef55325290df84d52fa8710e82153294ab35d48",
+  "research/engine.py": "b2387d85265c7e28bcaa35e93204b35779bb0eed669d0bfd418f8a7d3a58bed9",
+  "research/evaluation.py": "a4cfae58dd1fd0ee90799e09d98d2833d2186b89c3d663c7759b6fed708592d6"
+}

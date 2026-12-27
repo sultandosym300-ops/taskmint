@@ -1,0 +1,6 @@
+# Optional fixed CPU deep-learning adapters. Install after requirements.txt.
+torch==2.14.0
+transformers==5.23.0
+peft==0.21.3
+accelerate==1.16.0
+safetensors==0.8.0

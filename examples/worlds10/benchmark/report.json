@@ -1,0 +1,303 @@
+{
+  "protocol": "worlds10-real-mujoco-v1",
+  "spec": {
+    "family": "warehouse",
+    "seed": 42,
+    "size": 10,
+    "obstacles": 5,
+    "friction": 0.35,
+    "mass": 1,
+    "sensor_noise": 0,
+    "terrain_height": 0.06,
+    "horizon": 120,
+    "goal_radius": 0.65,
+    "difficulty": 1
+  },
+  "training_seeds": [
+    11,
+    23,
+    37
+  ],
+  "final_test_seeds": [
+    2000001,
+    2000019,
+    2000043,
+    2000079
+  ],
+  "training_seed_range": [
+    0,
+    999999
+  ],
+  "validation_seed_range": [
+    1000000,
+    1999999
+  ],
+  "training_steps_per_run": 4096,
+  "strategies": [
+    "fixed",
+    "random",
+    "domain_randomization",
+    "adaptive",
+    "sb3_ppo"
+  ],
+  "runs": [
+    {
+      "seed": 11,
+      "strategy": "fixed",
+      "training_steps": 4096,
+      "validation_steps": 8417,
+      "seconds": 8.25,
+      "initial_success_rate": 0.0,
+      "initial_return": -1.5114870985394826,
+      "success_rate": 0.4,
+      "mean_return": 9.956571034312756,
+      "mean_collisions": 33.3
+    },
+    {
+      "seed": 11,
+      "strategy": "random",
+      "training_steps": 4096,
+      "validation_steps": 8723,
+      "seconds": 13.202999999979511,
+      "initial_success_rate": 0.0,
+      "initial_return": -1.5114870985394826,
+      "success_rate": 0.05,
+      "mean_return": 4.486807185491996,
+      "mean_collisions": 59.35
+    },
+    {
+      "seed": 11,
+      "strategy": "domain_randomization",
+      "training_steps": 4096,
+      "validation_steps": 8203,
+      "seconds": 10.312999999994645,
+      "initial_success_rate": 0.0,
+      "initial_return": -1.5114870985394826,
+      "success_rate": 0.15,
+      "mean_return": 6.493694131482928,
+      "mean_collisions": 52.7
+    },
+    {
+      "seed": 11,
+      "strategy": "adaptive",
+      "training_steps": 4096,
+      "validation_steps": 8097,
+      "seconds": 20.546999999991385,
+      "initial_success_rate": 0.0,
+      "initial_return": -1.5114870985394826,
+      "success_rate": 0.4,
+      "mean_return": 12.871760216326283,
+      "mean_collisions": 24.75
+    },
+    {
+      "seed": 23,
+      "strategy": "fixed",
+      "training_steps": 4096,
+      "validation_steps": 8842,
+      "seconds": 7.328000000008615,
+      "initial_success_rate": 0.0,
+      "initial_return": -2.1368744489570237,
+      "success_rate": 0.2,
+      "mean_return": 5.573448300041349,
+      "mean_collisions": 49.5
+    },
+    {
+      "seed": 23,
+      "strategy": "random",
+      "training_steps": 4096,
+      "validation_steps": 9088,
+      "seconds": 14.59299999999348,
+      "initial_success_rate": 0.0,
+      "initial_return": -2.1368744489570237,
+      "success_rate": 0.0,
+      "mean_return": 1.834058086252955,
+      "mean_collisions": 54.5
+    },
+    {
+      "seed": 23,
+      "strategy": "domain_randomization",
+      "training_steps": 4096,
+      "validation_steps": 8963,
+      "seconds": 8.34299999999348,
+      "initial_success_rate": 0.0,
+      "initial_return": -2.1368744489570237,
+      "success_rate": 0.1,
+      "mean_return": 5.75482105144131,
+      "mean_collisions": 52.6
+    },
+    {
+      "seed": 23,
+      "strategy": "adaptive",
+      "training_steps": 4096,
+      "validation_steps": 9130,
+      "seconds": 8.10999999998603,
+      "initial_success_rate": 0.0,
+      "initial_return": -2.1368744489570237,
+      "success_rate": 0.0,
+      "mean_return": 2.9494944526277225,
+      "mean_collisions": 13.3
+    },
+    {
+      "seed": 37,
+      "strategy": "fixed",
+      "training_steps": 4096,
+      "validation_steps": 8887,
+      "seconds": 7.312999999994645,
+      "initial_success_rate": 0.0,
+      "initial_return": -1.8190583803294682,
+      "success_rate": 0.4,
+      "mean_return": 12.146515571087999,
+      "mean_collisions": 30.25
+    },
+    {
+      "seed": 37,
+      "strategy": "random",
+      "training_steps": 4096,
+      "validation_steps": 9061,
+      "seconds": 3.3440000000118744,
+      "initial_success_rate": 0.0,
+      "initial_return": -1.8190583803294682,
+      "success_rate": 0.25,
+      "mean_return": 9.773599242512557,
+      "mean_collisions": 35.4
+    },
+    {
+      "seed": 37,
+      "strategy": "domain_randomization",
+      "training_steps": 4096,
+      "validation_steps": 8631,
+      "seconds": 3.35999999998603,
+      "initial_success_rate": 0.0,
+      "initial_return": -1.8190583803294682,
+      "success_rate": 0.25,
+      "mean_return": 7.799434506955416,
+      "mean_collisions": 39.4
+    },
+    {
+      "seed": 37,
+      "strategy": "adaptive",
+      "training_steps": 4096,
+      "validation_steps": 8403,
+      "seconds": 3.047000000020489,
+      "initial_success_rate": 0.0,
+      "initial_return": -1.8190583803294682,
+      "success_rate": 0.05,
+      "mean_return": 5.232504598588092,
+      "mean_collisions": 44.6
+    },
+    {
+      "seed": 11,
+      "strategy": "sb3_ppo",
+      "training_steps": 4096,
+      "validation_steps": 0,
+      "seconds": 4.828000000008615,
+      "initial_success_rate": 0.0,
+      "initial_return": -1.5114870985394826,
+      "success_rate": 0.4,
+      "mean_return": 16.713732878866754,
+      "mean_collisions": 37.95
+    },
+    {
+      "seed": 23,
+      "strategy": "sb3_ppo",
+      "training_steps": 4096,
+      "validation_steps": 0,
+      "seconds": 3.0309999999881256,
+      "initial_success_rate": 0.0,
+      "initial_return": -2.1368744489570237,
+      "success_rate": 0.15,
+      "mean_return": 5.058911084025697,
+      "mean_collisions": 52.35
+    },
+    {
+      "seed": 37,
+      "strategy": "sb3_ppo",
+      "training_steps": 4096,
+      "validation_steps": 0,
+      "seconds": 3.172000000020489,
+      "initial_success_rate": 0.0,
+      "initial_return": -1.8190583803294682,
+      "success_rate": 0.25,
+      "mean_return": 9.936734063691155,
+      "mean_collisions": 36.45
+    }
+  ],
+  "paired_comparisons": [
+    {
+      "baseline": "fixed",
+      "paired_success_difference": -0.18333333333333335,
+      "paired_differences": [
+        0.0,
+        -0.2,
+        -0.35000000000000003
+      ],
+      "sample_count": 3,
+      "paired_bootstrap_95_interval": [
+        -0.35000000000000003,
+        0.0
+      ]
+    },
+    {
+      "baseline": "random",
+      "paired_success_difference": 0.05000000000000001,
+      "paired_differences": [
+        0.35000000000000003,
+        0.0,
+        -0.2
+      ],
+      "sample_count": 3,
+      "paired_bootstrap_95_interval": [
+        -0.20000000000000004,
+        0.35000000000000003
+      ]
+    },
+    {
+      "baseline": "domain_randomization",
+      "paired_success_difference": -0.016666666666666673,
+      "paired_differences": [
+        0.25,
+        -0.1,
+        -0.2
+      ],
+      "sample_count": 3,
+      "paired_bootstrap_95_interval": [
+        -0.20000000000000004,
+        0.25
+      ]
+    },
+    {
+      "baseline": "sb3_ppo",
+      "paired_success_difference": -0.11666666666666665,
+      "paired_differences": [
+        0.0,
+        -0.15,
+        -0.2
+      ],
+      "sample_count": 3,
+      "paired_bootstrap_95_interval": [
+        -0.20000000000000004,
+        0.0
+      ]
+    }
+  ],
+  "total_seconds": 151.045999999973,
+  "environment": {
+    "python": "3.11.1",
+    "mujoco": "4.0.1",
+    "numpy": "2.4.6",
+    "device": "CPU",
+    "stable_baselines3": "2.9.2"
+  },
+  "final_test_used_for_curriculum": false,
+  "conclusion": "Observed small local study; adaptive superiority is not established. See paired measurements.",
+  "limitations": [
+    "Ground sliding-body navigation only",
+    "Linear policy",
+    "Small seed sample",
+    "Generated distributions share a scene compiler",
+    "Simulation does not establish real robot safety",
+    "SB3 uses standard clipped Gaussian actions and trainable variance; custom policy uses tanh and fixed variance",
+    "SB3 receives equal learning steps but no curriculum validation; CPU/wall time is not matched",
+    "Three-seed bootstrap intervals are exploratory; concurrent local work affects wall timings"
+  ]
+}

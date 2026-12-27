@@ -1,0 +1,755 @@
+{
+  "version": "10.0",
+  "task": "simulated_ground_navigation",
+  "plan": {
+    "supported": true,
+    "spec": {
+      "family": "warehouse",
+      "seed": 42,
+      "size": 10,
+      "obstacles": 5,
+      "friction": 0.35,
+      "mass": 1,
+      "sensor_noise": 0,
+      "terrain_height": 0.06,
+      "horizon": 160,
+      "goal_radius": 0.65,
+      "difficulty": 1
+    },
+    "planner": "deterministic validated family selection",
+    "objective": "Reach the goal with low collision count and energy use",
+    "metrics": [
+      "success_rate",
+      "return",
+      "collisions",
+      "energy",
+      "steps"
+    ],
+    "limitations": [
+      "Rigid sliding body with two planar force actuators. No wheels, legs, grasping, flight or real-world safety guarantee."
+    ]
+  },
+  "baseline": {
+    "episodes": 30,
+    "success_rate": 0.0,
+    "mean_return": -1.9302683636122173,
+    "mean_collisions": 0.0
+  },
+  "candidate": {
+    "episodes": 30,
+    "success_rate": 0.3,
+    "mean_return": 6.924558968513683,
+    "mean_collisions": 57.63333333333333
+  },
+  "metrics": {
+    "baseline": {
+      "episodes": 30,
+      "success_rate": 0.0,
+      "mean_return": -1.9302683636122173,
+      "mean_collisions": 0.0
+    },
+    "candidate": {
+      "episodes": 30,
+      "success_rate": 0.3,
+      "mean_return": 6.924558968513683,
+      "mean_collisions": 57.63333333333333
+    }
+  },
+  "proof": {
+    "accepted": false,
+    "validation_passed": false,
+    "clusters": 6,
+    "episodes": 30,
+    "cluster_unit": "procedural_world_seed",
+    "paired_seed_return_gains": [
+      22.53579191072156,
+      -0.40608537071877154,
+      7.568194530712975,
+      22.825031573573163,
+      -1.9410571352995898,
+      2.547088483766063
+    ],
+    "mean_return_gain": 8.8548273321259,
+    "interval": [
+      1.0510399440775118,
+      17.54659278405203
+    ],
+    "confidence": 0.95,
+    "bootstrap_resamples": 4000,
+    "conditions": [
+      {
+        "condition": "nominal",
+        "baseline_return": -2.3929122776854865,
+        "candidate_return": 7.979367305408754,
+        "return_gain": 10.37227958309424,
+        "return_regression_margin": 0.25,
+        "success_rate_change": 0.3333333333333333,
+        "regression": false
+      },
+      {
+        "condition": "heavy",
+        "baseline_return": -2.3981263974502665,
+        "candidate_return": -1.3428064398340005,
+        "return_gain": 1.055319957616266,
+        "return_regression_margin": 0.25,
+        "success_rate_change": 0.0,
+        "regression": false
+      },
+      {
+        "condition": "slippery",
+        "baseline_return": -0.07405186884876813,
+        "candidate_return": 8.63705172115201,
+        "return_gain": 8.711103590000778,
+        "return_regression_margin": 0.25,
+        "success_rate_change": 0.3333333333333333,
+        "regression": false
+      },
+      {
+        "condition": "noisy",
+        "baseline_return": -2.392750944661426,
+        "candidate_return": 8.048439992202338,
+        "return_gain": 10.441190936863764,
+        "return_regression_margin": 0.25,
+        "success_rate_change": 0.3333333333333333,
+        "regression": false
+      },
+      {
+        "condition": "rough",
+        "baseline_return": -2.39350032941514,
+        "candidate_return": 11.300742263639316,
+        "return_gain": 13.694242593054456,
+        "return_regression_margin": 0.25,
+        "success_rate_change": 0.5,
+        "regression": false
+      }
+    ],
+    "comparisons": 1,
+    "candidate_frozen_before_test": true,
+    "final_test_used_for_selection": false,
+    "final_test_used_for_promotion": true,
+    "final_test_used_for_curriculum": false,
+    "method": "Paired seed-cluster percentile bootstrap; one frozen candidate; condition return/success guards",
+    "status": "conditional_exploratory_six_seed_simulation_gate",
+    "reason": "Independent improvement not confirmed; original retained",
+    "statement": "Conditional exploratory evidence on this simulated seed bank; not general superiority, simultaneous condition confidence or real-world safety.",
+    "selection_split": "validation_only",
+    "candidate_sha256": "bbfcdcc28ed415bbe39cef3b52aebdde4248eb4657e003e6208182e78bf5bcda",
+    "validation_baseline": {
+      "episodes": 10,
+      "success_rate": 0.0,
+      "mean_return": -2.7517256502936527,
+      "mean_collisions": 2.2
+    },
+    "validation_candidate": {
+      "episodes": 10,
+      "success_rate": 0.0,
+      "mean_return": -4.96090272014908,
+      "mean_collisions": 97.2
+    }
+  },
+  "training": {
+    "status": "completed",
+    "algorithm": "linear Gaussian PPO with GAE, clipped surrogate, numeric JSON checkpoint",
+    "spec": {
+      "family": "warehouse",
+      "seed": 42,
+      "size": 10.0,
+      "obstacles": 5,
+      "friction": 0.35,
+      "mass": 1.0,
+      "sensor_noise": 0.0,
+      "terrain_height": 0.06,
+      "horizon": 160,
+      "goal_radius": 0.65,
+      "difficulty": 1.0
+    },
+    "seed": 11,
+    "strategy": "fixed",
+    "training_steps": 4096,
+    "validation_steps": 11773,
+    "difficulty": 0.35,
+    "weak": "nominal",
+    "training_seconds": 3.1410000000032596,
+    "wall_time_limit_seconds": 39.0,
+    "final_test_used_for_curriculum": false
+  },
+  "test_rows": {
+    "baseline": [
+      {
+        "seed": 2101112,
+        "condition": "nominal",
+        "success": 0,
+        "return": -2.392686036010025,
+        "collisions": 0,
+        "energy": 0.006394357611767371,
+        "steps": 160
+      },
+      {
+        "seed": 2101112,
+        "condition": "heavy",
+        "success": 0,
+        "return": -2.397969748107661,
+        "collisions": 0,
+        "energy": 0.006272947564785679,
+        "steps": 160
+      },
+      {
+        "seed": 2101112,
+        "condition": "slippery",
+        "success": 0,
+        "return": -0.037330388033863265,
+        "collisions": 0,
+        "energy": 0.004866439501685772,
+        "steps": 160
+      },
+      {
+        "seed": 2101112,
+        "condition": "noisy",
+        "success": 0,
+        "return": -2.393403144097855,
+        "collisions": 0,
+        "energy": 0.0067000419522061285,
+        "steps": 160
+      },
+      {
+        "seed": 2101112,
+        "condition": "rough",
+        "success": 0,
+        "return": -2.3936981950640845,
+        "collisions": 0,
+        "energy": 0.007114268767977422,
+        "steps": 160
+      },
+      {
+        "seed": 2101130,
+        "condition": "nominal",
+        "success": 0,
+        "return": -2.3972802699449525,
+        "collisions": 0,
+        "energy": 0.011392962194541556,
+        "steps": 160
+      },
+      {
+        "seed": 2101130,
+        "condition": "heavy",
+        "success": 0,
+        "return": -2.399756869928709,
+        "collisions": 0,
+        "energy": 0.011216007307188818,
+        "steps": 160
+      },
+      {
+        "seed": 2101130,
+        "condition": "slippery",
+        "success": 0,
+        "return": -0.7508257647488298,
+        "collisions": 0,
+        "energy": 0.010074323782576545,
+        "steps": 160
+      },
+      {
+        "seed": 2101130,
+        "condition": "noisy",
+        "success": 0,
+        "return": -2.397627006097725,
+        "collisions": 0,
+        "energy": 0.011582687656921246,
+        "steps": 160
+      },
+      {
+        "seed": 2101130,
+        "condition": "rough",
+        "success": 0,
+        "return": -2.39727356691067,
+        "collisions": 0,
+        "energy": 0.010872141287676261,
+        "steps": 160
+      },
+      {
+        "seed": 2101154,
+        "condition": "nominal",
+        "success": 0,
+        "return": -2.3956753884510573,
+        "collisions": 0,
+        "energy": 0.006672536226932441,
+        "steps": 160
+      },
+      {
+        "seed": 2101154,
+        "condition": "heavy",
+        "success": 0,
+        "return": -2.3989853679970468,
+        "collisions": 0,
+        "energy": 0.006555178263682644,
+        "steps": 160
+      },
+      {
+        "seed": 2101154,
+        "condition": "slippery",
+        "success": 0,
+        "return": -0.44892791028528195,
+        "collisions": 0,
+        "energy": 0.006442346741397688,
+        "steps": 160
+      },
+      {
+        "seed": 2101154,
+        "condition": "noisy",
+        "success": 0,
+        "return": -2.3952013332268187,
+        "collisions": 0,
+        "energy": 0.007045823263335462,
+        "steps": 160
+      },
+      {
+        "seed": 2101154,
+        "condition": "rough",
+        "success": 0,
+        "return": -2.395970176227266,
+        "collisions": 0,
+        "energy": 0.006451685495820976,
+        "steps": 160
+      },
+      {
+        "seed": 2101190,
+        "condition": "nominal",
+        "success": 0,
+        "return": -2.3914084936389366,
+        "collisions": 0,
+        "energy": 0.00980238798166236,
+        "steps": 160
+      },
+      {
+        "seed": 2101190,
+        "condition": "heavy",
+        "success": 0,
+        "return": -2.397719988751792,
+        "collisions": 0,
+        "energy": 0.009686658877016245,
+        "steps": 160
+      },
+      {
+        "seed": 2101190,
+        "condition": "slippery",
+        "success": 0,
+        "return": 0.2727820981957771,
+        "collisions": 0,
+        "energy": 0.007847263534694593,
+        "steps": 160
+      },
+      {
+        "seed": 2101190,
+        "condition": "noisy",
+        "success": 0,
+        "return": -2.3906857859355184,
+        "collisions": 0,
+        "energy": 0.010283875556690554,
+        "steps": 160
+      },
+      {
+        "seed": 2101190,
+        "condition": "rough",
+        "success": 0,
+        "return": -2.3932823970707022,
+        "collisions": 0,
+        "energy": 0.014343998070596132,
+        "steps": 160
+      },
+      {
+        "seed": 2101224,
+        "condition": "nominal",
+        "success": 0,
+        "return": -2.385785714416281,
+        "collisions": 0,
+        "energy": 0.00664475885196845,
+        "steps": 160
+      },
+      {
+        "seed": 2101224,
+        "condition": "heavy",
+        "success": 0,
+        "return": -2.395666220479713,
+        "collisions": 0,
+        "energy": 0.006538336790662923,
+        "steps": 160
+      },
+      {
+        "seed": 2101224,
+        "condition": "slippery",
+        "success": 0,
+        "return": 1.101119621961524,
+        "collisions": 0,
+        "energy": 0.006544438172330832,
+        "steps": 160
+      },
+      {
+        "seed": 2101224,
+        "condition": "noisy",
+        "success": 0,
+        "return": -2.3850969262628685,
+        "collisions": 0,
+        "energy": 0.006924622543749599,
+        "steps": 160
+      },
+      {
+        "seed": 2101224,
+        "condition": "rough",
+        "success": 0,
+        "return": -2.3860975381596385,
+        "collisions": 0,
+        "energy": 0.006654029945321823,
+        "steps": 160
+      },
+      {
+        "seed": 2101280,
+        "condition": "nominal",
+        "success": 0,
+        "return": -2.394637763651666,
+        "collisions": 0,
+        "energy": 0.0073466851936422614,
+        "steps": 160
+      },
+      {
+        "seed": 2101280,
+        "condition": "heavy",
+        "success": 0,
+        "return": -2.3986601894366757,
+        "collisions": 0,
+        "energy": 0.007192913368261238,
+        "steps": 160
+      },
+      {
+        "seed": 2101280,
+        "condition": "slippery",
+        "success": 0,
+        "return": -0.581128870181935,
+        "collisions": 0,
+        "energy": 0.007640289186250539,
+        "steps": 160
+      },
+      {
+        "seed": 2101280,
+        "condition": "noisy",
+        "success": 0,
+        "return": -2.39449147234777,
+        "collisions": 0,
+        "energy": 0.00787599185648787,
+        "steps": 160
+      },
+      {
+        "seed": 2101280,
+        "condition": "rough",
+        "success": 0,
+        "return": -2.3946801030584792,
+        "collisions": 0,
+        "energy": 0.006934250263189054,
+        "steps": 160
+      }
+    ],
+    "candidate": [
+      {
+        "seed": 2101112,
+        "condition": "nominal",
+        "success": 1,
+        "return": 26.382098060996654,
+        "collisions": 0,
+        "energy": 0.81026687270109,
+        "steps": 45
+      },
+      {
+        "seed": 2101112,
+        "condition": "heavy",
+        "success": 0,
+        "return": -2.416478191427668,
+        "collisions": 0,
+        "energy": 3.2075232520561934,
+        "steps": 160
+      },
+      {
+        "seed": 2101112,
+        "condition": "slippery",
+        "success": 1,
+        "return": 26.664599322163582,
+        "collisions": 0,
+        "energy": 0.6013785033747712,
+        "steps": 33
+      },
+      {
+        "seed": 2101112,
+        "condition": "noisy",
+        "success": 1,
+        "return": 26.379215237500894,
+        "collisions": 0,
+        "energy": 0.8090776914677664,
+        "steps": 45
+      },
+      {
+        "seed": 2101112,
+        "condition": "rough",
+        "success": 1,
+        "return": 26.054437613060855,
+        "collisions": 2,
+        "energy": 0.8226225686954622,
+        "steps": 44
+      },
+      {
+        "seed": 2101130,
+        "condition": "nominal",
+        "success": 0,
+        "return": -1.556621922893564,
+        "collisions": 108,
+        "energy": 2.026446459254007,
+        "steps": 160
+      },
+      {
+        "seed": 2101130,
+        "condition": "heavy",
+        "success": 0,
+        "return": -2.3883494467257327,
+        "collisions": 0,
+        "energy": 3.4822455053831227,
+        "steps": 160
+      },
+      {
+        "seed": 2101130,
+        "condition": "slippery",
+        "success": 0,
+        "return": -5.089686685874437,
+        "collisions": 122,
+        "energy": 1.8875378512969034,
+        "steps": 160
+      },
+      {
+        "seed": 2101130,
+        "condition": "noisy",
+        "success": 0,
+        "return": -1.4285383014525714,
+        "collisions": 107,
+        "energy": 2.0299421357495606,
+        "steps": 160
+      },
+      {
+        "seed": 2101130,
+        "condition": "rough",
+        "success": 0,
+        "return": -1.9099939742784389,
+        "collisions": 110,
+        "energy": 2.0693502420815855,
+        "steps": 160
+      },
+      {
+        "seed": 2101154,
+        "condition": "nominal",
+        "success": 0,
+        "return": 2.3816196344887897,
+        "collisions": 107,
+        "energy": 1.9163237785483072,
+        "steps": 160
+      },
+      {
+        "seed": 2101154,
+        "condition": "heavy",
+        "success": 0,
+        "return": -2.4002520074292333,
+        "collisions": 0,
+        "energy": 3.2263065074715236,
+        "steps": 160
+      },
+      {
+        "seed": 2101154,
+        "condition": "slippery",
+        "success": 0,
+        "return": 0.27612940800797714,
+        "collisions": 121,
+        "energy": 1.7773640216898465,
+        "steps": 160
+      },
+      {
+        "seed": 2101154,
+        "condition": "noisy",
+        "success": 0,
+        "return": 2.399186288892361,
+        "collisions": 107,
+        "energy": 1.9230772607392264,
+        "steps": 160
+      },
+      {
+        "seed": 2101154,
+        "condition": "rough",
+        "success": 1,
+        "return": 25.149529153417514,
+        "collisions": 10,
+        "energy": 1.0582395738892454,
+        "steps": 55
+      },
+      {
+        "seed": 2101190,
+        "condition": "nominal",
+        "success": 1,
+        "return": 26.8024004963012,
+        "collisions": 0,
+        "energy": 0.8331527292715872,
+        "steps": 42
+      },
+      {
+        "seed": 2101190,
+        "condition": "heavy",
+        "success": 0,
+        "return": -2.232625144152655,
+        "collisions": 0,
+        "energy": 3.5123356424763092,
+        "steps": 160
+      },
+      {
+        "seed": 2101190,
+        "condition": "slippery",
+        "success": 1,
+        "return": 26.82534165685388,
+        "collisions": 0,
+        "energy": 0.6623892876162407,
+        "steps": 34
+      },
+      {
+        "seed": 2101190,
+        "condition": "noisy",
+        "success": 1,
+        "return": 26.940031935191175,
+        "collisions": 0,
+        "energy": 0.838158276730924,
+        "steps": 42
+      },
+      {
+        "seed": 2101190,
+        "condition": "rough",
+        "success": 1,
+        "return": 26.489694356471052,
+        "collisions": 4,
+        "energy": 1.0435776386145428,
+        "steps": 54
+      },
+      {
+        "seed": 2101224,
+        "condition": "nominal",
+        "success": 0,
+        "return": -9.108460445821718,
+        "collisions": 126,
+        "energy": 1.9413870369498802,
+        "steps": 160
+      },
+      {
+        "seed": 2101224,
+        "condition": "heavy",
+        "success": 0,
+        "return": 3.799376614065753,
+        "collisions": 0,
+        "energy": 3.1203710457987883,
+        "steps": 160
+      },
+      {
+        "seed": 2101224,
+        "condition": "slippery",
+        "success": 0,
+        "return": 5.812723865232335,
+        "collisions": 110,
+        "energy": 1.9288614353988238,
+        "steps": 160
+      },
+      {
+        "seed": 2101224,
+        "condition": "noisy",
+        "success": 0,
+        "return": -9.586287700230512,
+        "collisions": 129,
+        "energy": 1.9353300508524522,
+        "steps": 160
+      },
+      {
+        "seed": 2101224,
+        "condition": "rough",
+        "success": 0,
+        "return": -9.074164787100784,
+        "collisions": 128,
+        "energy": 2.047892379812219,
+        "steps": 160
+      },
+      {
+        "seed": 2101280,
+        "condition": "nominal",
+        "success": 0,
+        "return": 2.975168009381161,
+        "collisions": 107,
+        "energy": 2.043406251720311,
+        "steps": 160
+      },
+      {
+        "seed": 2101280,
+        "condition": "heavy",
+        "success": 0,
+        "return": -2.418510463334468,
+        "collisions": 0,
+        "energy": 3.196338270147619,
+        "steps": 160
+      },
+      {
+        "seed": 2101280,
+        "condition": "slippery",
+        "success": 0,
+        "return": -2.6667972394712818,
+        "collisions": 120,
+        "energy": 1.7750837690613335,
+        "steps": 160
+      },
+      {
+        "seed": 2101280,
+        "condition": "noisy",
+        "success": 0,
+        "return": 3.587032493312676,
+        "collisions": 103,
+        "energy": 2.0540648186778743,
+        "steps": 160
+      },
+      {
+        "seed": 2101280,
+        "condition": "rough",
+        "success": 0,
+        "return": 1.0949512202656995,
+        "collisions": 108,
+        "energy": 2.002420832812837,
+        "steps": 160
+      }
+    ]
+  },
+  "seed_ranges": {
+    "training": [
+      0,
+      999999
+    ],
+    "curriculum_validation": [
+      1000000,
+      1499999
+    ],
+    "selection_validation": [
+      1500001,
+      1500019
+    ],
+    "final_test": [
+      2101112,
+      2101130,
+      2101154,
+      2101190,
+      2101224,
+      2101280
+    ]
+  },
+  "knowledge": {
+    "source": "procedural numeric scene compiler",
+    "status": "local_simulation_only"
+  },
+  "limitations": [
+    "Rigid sliding body with two planar force actuators. No wheels, legs, grasping, flight or real-world safety guarantee.",
+    "Linear actor and critic",
+    "Small held-out sample",
+    "Shared-process live-world API has cooperative limits; Core jobs additionally use the process supervisor"
+  ],
+  "memory_cases": []
+}

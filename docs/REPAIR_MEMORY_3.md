@@ -1,0 +1,13 @@
+# Repair Memory 3.0
+
+The new history records source identity, task/metric/class count, model family, dimensions/sample count, diagnostic signal vector, action, settings, observed validation reward, CPU/wall cost, control uncertainty and failures. Test losses and target fault truth are absent. Authenticated storage snapshots only the requesting account's repair3 protocol history. It does not mix 2.0 and 3.0 memories.
+
+Retrieval excludes the same source, including another seed or model on that source. Task, primary metric and output class count must match. Cross-family transfer is allowed only between the two implemented numeric adapters and incurs an explicit similarity penalty. Feature/sample-count distances and diagnostic context further reduce similarity. Source/action/family duplicates are capped to one contribution; bonuses are averaged rather than accumulated without bound.
+
+The ranker combines bounded validation reward with observed cost and similarity. Current-arm observations update utility without touching the final test partition. Every actual contribution identifies the prior case and source, action, similarity, reward, cost, score contribution and whether the model family changed. Similarity is a recommendation weight, not a declaration that two causes are identical.
+
+The mechanism test keeps task, seed and budget fixed while changing an explicitly labeled constructed history. Its changed plan proves decision sensitivity only; that fixture is not included as evidence of benchmark performance. Real benchmark donors are separately trained on independent generated sources, frozen before target selection and charged separately. Those donors are related synthetic problems, not evidence of universal cross-domain transfer. Wine's three-class context cannot borrow binary donor advice. Regression and classification advice cannot cross task types.
+
+The pre-change audit found actual 2.0 history already changed some follow-up decisions, while it changed no primary plan. That does not establish improved quality. TaskMint 3.0 therefore reports plan influence, selected repair and held-out outcome separately. A benefit claim requires a cold/full comparison and uncertainty; a changed ranking by itself is insufficient.
+
+In a short search that excludes already tried actions, same-action within-run utility updates generally do not change the order of still-untried actions. The implemented adaptation comes chiefly from contextual evidence, source-independent stored outcomes and best-validation selection. This is a finite rule policy, not a learned contextual bandit. Measured costs vary with hardware, so exact replay should distinguish fixed numeric checkpoints/plans from newly measured timing.

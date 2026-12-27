@@ -1,0 +1,15 @@
+# Experiment Brain 3.0
+
+The Brain is an inspectable statistical policy. It is not a newly trained universal repair AI. It ranks a finite action space by diagnostic evidence, estimated benefit, expected compute/data cost, risk, compatible prior validation outcomes and observed gain/cost updates. Its decision records retain alternatives and scores, expected gain/cost, selected action, retrieval contributions and observed validation outcome.
+
+Data actions include robust losses/weights, bounded OOF filtering, class/group balancing, train-to-validation covariate weighting and explicitly reviewed label records. Training actions include fixed control learning, rate and regularization changes, bounded batches and early stopping. Model actions include function-preserving capacity expansion and temperature calibration fitted on a reserved training fold. Pipeline repairs use declared field availability or scaling audit records. Information repair records a request for independent measurements; it cannot manufacture unavailable values.
+
+The controls and the repair proposals share the trial and total epoch ceilings. Ordinary fine-tuning uses one continuous run with the same total epoch allowance. Poor directions are deprioritized by their observed outcomes; epochs stop after six without validation improvement. CPU and wall checks occur between atomic steps; the parent process also enforces a total deadline. Search, diagnostics and OOF/model fits are recorded rather than treated as free.
+
+Optuna searches the same admissible action domain with seeded TPE after one startup proposal. The ordinary control remains inside its total cap. The TASKMINT 2.0 MLP arm calls the existing `research.engine.select` implementation. Its linear analogue is explicitly labeled as a port of the fixed training policy, since the historical 2.0 engine did not implement linear adapters.
+
+Only MLP and linear SGD regression/classification are implemented. Their numeric checkpoints can be restored without executing Python or pickle. They share loading, configuration, prediction, evaluation, epoch training, cloning, checkpoint and experiment execution contracts. CNN, transformer and agent-model adapters remain future extensions; Agent Lab is preserved separately.
+
+The optional inverse-time scheduler is available through `include_scheduler`, disabled by default and excluded from the frozen published action domain. A real training contract verifies it changes updates. It was added after measurement and has no benchmark benefit claim. The finite no-repeat policy mostly uses contextual priors, retrieved source-independent outcomes and validation selection; same-action history updates are not evidence that a contextual bandit was trained.
+
+The precommitted first fine-tuning control applies to the new repair, data-centric, Optuna and specialist policies. The preserved TASKMINT 2.0 MLP arm retains its own legacy proposal order and does not contain an isolated repair-versus-control record. Its linear analogue is a labeled fixed-policy port. Neither exception receives additional attempts or epochs.

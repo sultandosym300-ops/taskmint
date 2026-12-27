@@ -1,0 +1,51 @@
+{
+  "controlled_tasks": [
+    "regression",
+    "classification"
+  ],
+  "datasets": [
+    "diabetes",
+    "breast_cancer",
+    "wine"
+  ],
+  "device": "cpu",
+  "epochs": 12,
+  "families": [
+    "mlp",
+    "linear"
+  ],
+  "hidden": 16,
+  "issues": [
+    "label_noise",
+    "class_imbalance",
+    "overfitting",
+    "underfitting",
+    "distribution_shift",
+    "missing_features",
+    "optimization",
+    "poor_calibration",
+    "data_leakage",
+    "clean"
+  ],
+  "memory_warmup": true,
+  "methods": [
+    "original",
+    "finetune",
+    "optuna",
+    "data_centric",
+    "taskmint2",
+    "repair3_cold",
+    "repair3_full",
+    "specialist"
+  ],
+  "metric": "auto",
+  "protocol": "repair3",
+  "seconds": 2.0,
+  "seeds": [
+    101,
+    211,
+    307
+  ],
+  "suite": "controlled",
+  "trials": 3
+}

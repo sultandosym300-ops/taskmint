@@ -1,0 +1,17 @@
+{
+  "protocol": "repair3",
+  "suite": "controlled",
+  "datasets": ["diabetes", "breast_cancer", "wine"],
+  "issues": ["label_noise", "class_imbalance", "overfitting", "underfitting", "distribution_shift", "missing_features", "optimization", "poor_calibration", "data_leakage", "clean"],
+  "controlled_tasks": ["regression", "classification"],
+  "families": ["mlp", "linear"],
+  "seeds": [101, 211, 307],
+  "methods": ["original", "finetune", "optuna", "data_centric", "taskmint2", "repair3_cold", "repair3_full", "specialist"],
+  "trials": 3,
+  "epochs": 12,
+  "seconds": 2,
+  "hidden": 16,
+  "metric": "auto",
+  "memory_warmup": true,
+  "device": "cpu"
+}

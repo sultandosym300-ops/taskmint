@@ -1,0 +1,25 @@
+# Experiment Brain 2.0
+
+The benchmark brain is a transparent statistical heuristic, not a newly trained AI model. The earlier Studio repair planner remains available for its existing numeric upload workflow; benchmark conclusions refer specifically to the independent equal-checkpoint engine in `research/engine.py`.
+
+The engine first measures validation predictions of the common initial network. Regression diagnostics include MAE, RMSE, R², residual quantiles, mean signed error and over/underprediction fractions. Classification includes accuracy, macro precision/recall/F1, log loss, confusion matrix, ROC-AUC where class coverage permits, and ten-bin expected calibration error. Feature-zero low/high slices use a training-defined median. A large slice ratio is a descriptive hypothesis cue; it is not a causal finding or a statistically confirmed subgroup effect.
+
+The engine records four explicit hypotheses: learning-rate optimization, regularization, targeting of training examples, and classification calibration. Each has a claim, evidence and initial priority. Available interventions share the same finite search domain as Optuna. Architecture is fixed to preserve the primary experiment's fairness. Data improvement here means reweighting or selecting existing gradient-training examples; it does not invent or collect new labels.
+
+Candidate ranking combines precommitted diagnostic priorities, approximate data/batch cost, donor similarity-weighted normalized validation gains and preceding trials' validation reward. After a trial the relevant learning-rate/weighting family is boosted or penalized using bounded normalized gains, with an additional repeated-family penalty. The cost penalty is an expected sample/batch proxy, not a fitted model of observed CPU efficiency; actual costs are reported separately. Tested configurations are not repeated by TaskMint in the same arm. Unproductive training stops after six validation epochs without improvement, and finite resources stop the search. Early stopping always restores the best checkpoint.
+
+This is an intentionally simple, inspectable first brain. Family updates are not a calibrated posterior or a learned value model. A plausible explanation is only a hypothesis; actual trial measurements determine which candidate is retained. Every trial's reason, parameters, checkpoint hash, validation gain, consumed CPU/wall time, samples and epochs are persisted. Negative outcomes are retained. A fallback to the original model is allowed when no candidate improves validation.
+
+Temperature scaling fits one of .5/.75/1/1.5/2 on the reserved calibration fold and is accepted only if validation improves. This avoids fitting calibration directly to selection validation, although repeated validation queries still create adaptive overfitting risk. There is no use of test loss to choose experiments, stop search or update memory.
+
+No clinical or chemical counterfactual is labeled as preserving the correct answer. Without a scientifically established invariance, random feature perturbations measure sensitivity and cannot prove correctness. Agent Lab's existing rule-defined twin tasks remain a distinct, narrower feature.
+
+Effectiveness is assessed against Optuna and fixed fine-tuning under the registered protocol. A loss is published as a loss. The targeting ablation compares cold TaskMint with and without those policies, while Full versus cold measures the memory condition. A feature's usefulness cannot be inferred from one overall winning score alone.
+
+## Post-primary exploratory coverage variant
+
+The primary study exposed a narrow search allocation in validation traces: several early trials varied batch, regularization or calibration around the same .003 learning-rate family. Exact-configuration memory bonuses often reinforced that allocation instead of changing a decision. These observations use trial parameters and validation gains; test labels are not needed to identify the allocation problem. Matching donor cases alone do not prove that memory had an effective influence.
+
+The optional seventh method, `taskmint_explore`, was added after the primary study. It preserves Full's memory, admissible settings and total budget, but reserves the first three trials for rate families .003, .015 and .0005 in that fixed order. Within each family the incumbent heuristic selects other settings. The fourth and later trials use the incumbent adaptive ranking without a forced family. No extra attempts, new settings or larger architecture are granted. The six default primary arms are unchanged.
+
+This is an exploratory intervention, not a retrospective repair of the primary result. Its separate follow-up configuration must be frozen before evaluating follow-up tests. New seeds still reuse the same underlying datasets and overlapping examples, so they do not create an independent external replication. Even an apparent improvement would require confirmation on untouched datasets. The original primary files and all original losses remain published.
