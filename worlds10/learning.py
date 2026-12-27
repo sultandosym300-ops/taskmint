@@ -10,6 +10,7 @@ import hmac
 import time
 import numpy as np
 from .engine import PhysicsWorld, WorldSpec
+from storage.atomic import AtomicArtifactStore
 
 STRATEGIES = ('fixed', 'random', 'domain_randomization', 'adaptive')
 CONDITIONS = ('nominal', 'heavy', 'slippery', 'noisy', 'rough')
@@ -107,9 +108,8 @@ def _ppo_update(policy, rollout):
 
 
 def _atomic_json(path, value):
-    temp = path.with_suffix('.tmp')
-    temp.write_text(json.dumps(value, allow_nan=False), encoding='utf-8')
-    temp.replace(path)
+    payload = json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('utf-8')
+    AtomicArtifactStore(path.parent).atomic_write(path, payload, stage='checkpoint')
 
 
 def _checkpoint_payload(value):
