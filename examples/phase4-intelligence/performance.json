@@ -1,0 +1,51 @@
+{
+  "protocol": "taskmint.phase4-decision-overhead/1",
+  "fixture": "synthetic validation-only history; performance only, not efficacy evidence",
+  "measurements": [
+    {
+      "history_records": 0,
+      "candidate_count": 96,
+      "iterations": 20,
+      "median_ms": 4.064399981871247,
+      "max_ms": 5.800499813631177,
+      "tracemalloc_peak_bytes": 80649
+    },
+    {
+      "history_records": 10,
+      "candidate_count": 96,
+      "iterations": 20,
+      "median_ms": 4.9888999201357365,
+      "max_ms": 5.339200142771006,
+      "tracemalloc_peak_bytes": 83846
+    },
+    {
+      "history_records": 100,
+      "candidate_count": 96,
+      "iterations": 20,
+      "median_ms": 12.885899981483817,
+      "max_ms": 14.495200011879206,
+      "tracemalloc_peak_bytes": 173766
+    },
+    {
+      "history_records": 1000,
+      "candidate_count": 96,
+      "iterations": 20,
+      "median_ms": 106.21980018913746,
+      "max_ms": 133.27600015327334,
+      "tracemalloc_peak_bytes": 1861268
+    },
+    {
+      "history_records": 5000,
+      "candidate_count": 96,
+      "iterations": 20,
+      "median_ms": 328.95970018580556,
+      "max_ms": 379.0752999484539,
+      "tracemalloc_peak_bytes": 4914115
+    }
+  ],
+  "limitations": [
+    "Single local Windows run; Python allocations only, not process RSS.",
+    "History records are intentionally simple; production memory loading/SQLite cost is excluded.",
+    "No model training or test data used."
+  ]
+}

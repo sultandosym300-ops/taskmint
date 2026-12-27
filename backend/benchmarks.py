@@ -1,5 +1,7 @@
 """Bounded benchmark contract, durable owner-scoped jobs, and HTTP routes."""
+import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -12,7 +14,7 @@ from backend.store import now
 from backend.published_reports import has_published_json, load_json
 
 DatasetName = Literal['diabetes', 'breast_cancer', 'wine']
-MethodName = Literal['original', 'finetune', 'optuna', 'taskmint_cold', 'taskmint_full', 'taskmint_no_targeting', 'taskmint_explore']
+MethodName = Literal['original', 'finetune', 'optuna', 'taskmint_cold', 'taskmint_full', 'taskmint_no_targeting', 'taskmint_explore', 'research_intelligence']
 Identifier = Annotated[str, Field(pattern=r'^[a-f0-9]{32}$')]
 
 
@@ -56,6 +58,13 @@ CREATE TABLE IF NOT EXISTS research_events (
  seq INTEGER PRIMARY KEY, run TEXT NOT NULL REFERENCES research_runs(id), at TEXT NOT NULL, payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS research_event_run ON research_events(run,seq);
+CREATE TABLE IF NOT EXISTS research_decisions (
+nid INTEGER PRIMARY KEY, run TEXT NOT NULL REFERENCES research_runs(id), decision_id TEXT NOT NULL, at TEXT NOT NULL, payload TEXT NOT NULL, sha256 TEXT NOT NULL, UNIQUE(run,decision_id), UNIQUE(run,nid));
+CREATE INDEX IF NOT EXISTS research_decision_run ON research_decisions(run,nid);
+CREATE TRIGGER IF NOT EXISTS research_decisions_no_update BEFORE UPDATE ON research_decisions
+BEGIN SELECT RAISE(ABORT, 'research decision records are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS research_decisions_no_delete BEFORE DELETE ON research_decisions
+BEGIN SELECT RAISE(ABORT, 'research decision records are immutable'); END;
 CREATE TABLE IF NOT EXISTS research_memory (
  run TEXT NOT NULL REFERENCES research_runs(id), owner TEXT NOT NULL REFERENCES users(id),
  case_id TEXT NOT NULL, entry TEXT NOT NULL, PRIMARY KEY(run,case_id)
@@ -102,8 +111,15 @@ class Benchmarks:
                 raise KeyError('Benchmark not found')
             events = [{'seq': e['seq'], 'at': e['at'], **json.loads(e['payload'])} for e in db.execute(
                 'SELECT * FROM research_events WHERE run=? ORDER BY seq DESC LIMIT 250', (ident,))]
+        with self.store.conn() as db:
+            decisions = [dict(item) for item in db.execute('SELECT nid,decision_id,at,payload,sha256 FROM research_decisions WHERE run=? ORDER BY nid', (ident,))]
+        for decision in decisions:
+            digest = hashlib.sha256(decision['payload'].encode('utf-8')).hexdigest()
+            if digest != decision['sha256']:
+                raise ValueError('Research decision audit hash mismatch')
+            decision['payload'] = json.loads(decision['payload'])
         return dict(row) | {'config': json.loads(row['config']), 'result': json.loads(row['result']) if row['result'] else None,
-                            'events': list(reversed(events))}
+                            'events': list(reversed(events)), 'decisions': decisions}
 
     def cancel(self, ident):
         self.get(ident)
@@ -129,12 +145,62 @@ class Benchmarks:
         with self.store.conn() as db:
             return db.execute('SELECT state FROM research_runs WHERE id=?', (ident,)).fetchone()[0]
 
+    @staticmethod
+    def _contains_test_outcome(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                lowered = str(key).lower()
+                if lowered == 'test_data_used' and item is False:
+                    continue
+                if re.search(r'(^|_)test($|_)', lowered) or Benchmarks._contains_test_outcome(item):
+                    return True
+            return False
+        if isinstance(value, (list, tuple)):
+            return any(Benchmarks._contains_test_outcome(item) for item in value)
+        return False
+
+    @staticmethod
+    def _record_decision_db(db, ident, record, timestamp=None):
+        if not isinstance(record, dict) or not isinstance(record.get('decision_id'), str) or not record['decision_id'] or len(record['decision_id']) > 128:
+            raise ValueError('Research decision requires a bounded decision_id')
+        if Benchmarks._contains_test_outcome(record):
+            raise ValueError('Research decision cannot include test data or outcomes')
+        try:
+            payload = json.dumps(record, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError('Research decision must be finite JSON data') from exc
+        if len(payload.encode('utf-8')) > 1_000_000:
+            raise ValueError('Research decision exceeds the audit record limit')
+        sha = hashlib.sha256(payload.encode('utf-8')).hexdigest()
+        state = db.execute('SELECT state FROM research_runs WHERE id=?', (ident,)).fetchone()
+        if state is None:
+            raise KeyError('Research run not found')
+        if state['state'] != 'running':
+            raise InterruptedError('Research run is no longer active')
+        prior = db.execute('SELECT payload,sha256 FROM research_decisions WHERE run=? AND decision_id=?',(ident,record['decision_id'])).fetchone()
+        if prior:
+            if prior['payload'] == payload and prior['sha256'] == sha:
+                return {'decision_id':record['decision_id'],'sha256':sha,'replayed':True}
+            raise ValueError('Research decision_id already exists with different content')
+        seq = db.execute('SELECT COALESCE(MAX(nid),0)+1 FROM research_decisions WHERE run=?',(ident,)).fetchone()[0]
+        db.execute('INSERT INTO research_decisions(run,decision_id,at,payload,sha256) VALUES (?,?,?,?,?)',
+                   (ident,record['decision_id'],timestamp or now(),payload,sha))
+        return {'decision_id':record['decision_id'],'sha256':sha,'seq':seq,'replayed':False}
+
+    def record_decision(self, ident, record):
+        with self.store.conn() as db:
+            db.execute('BEGIN IMMEDIATE')
+            return self._record_decision_db(db, ident, record)
+
     def emit(self, ident, event):
         with self.store.conn() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute('SELECT state FROM research_runs WHERE id=?', (ident,)).fetchone()[0] != 'running':
                 raise InterruptedError('Benchmark cancelled')
-            db.execute('INSERT INTO research_events(run,at,payload) VALUES (?,?,?)', (ident, now(), json.dumps(event)))
+            timestamp = now()
+            if event.get('type') == 'research_decision':
+                self._record_decision_db(db, ident, event.get('decision'), timestamp)
+            db.execute('INSERT INTO research_events(run,at,payload) VALUES (?,?,?)', (ident, timestamp, json.dumps(event, allow_nan=False)))
 
     def finish(self, ident, result=None, error=None):
         with self.store.conn() as db:

@@ -186,12 +186,12 @@ def select(method, baseline, data, metric, config, memory, seed, emit):
     diag = diagnostic(data, baseline, metric)
     claims = hypotheses(data, diag)
     prior = similar_cases(memory, data.fingerprint, data.task, len(data.features), len(data.x), diag["pattern"], data.dataset)
-    if method not in ("taskmint_full", "taskmint_explore"):
+    if method not in ("taskmint_full", "taskmint_explore", "research_intelligence"):
         prior = []
     candidates = [p for p in SEARCH if (data.task == "classification" or not p["calibration"])
                   and (method != "taskmint_no_targeting" or (p["weighting"] == "uniform" and p["selection"] == 1))]
     best, temperature, best_loss, chosen = deepcopy(baseline), 1., diag["baseline"], None
-    trials, used = [], set()
+    trials, used, decision_audit = [], set(), []
     study = None
     random = np.random.default_rng(seed + 500) if method == "random_search" else None
     if method == "optuna":
@@ -221,6 +221,20 @@ def select(method, baseline, data, metric, config, memory, seed, emit):
                 break
             params = available[int(random.integers(0, len(available)))]
             reason = "Uniform random draw without replacement from the same admissible parameter set; seeded before test evaluation."
+        elif method == "research_intelligence":
+            from research.intelligence import choose_next
+            remaining = max(0., min(wall_deadline - monotonic(), cpu_deadline - process_time()))
+            decision = choose_next(candidates, [*prior, *trials], remaining,
+                                   seed + trial_number, excluded_keys=[json.dumps(p, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False) for p in candidates if key(p) in used])
+            if decision["chosen"] is None:
+                decision_audit.append(decision)
+                break
+            params = decision["chosen"]
+            reason = decision["rationale"]
+            decision["decision_id"] = __import__("hashlib").sha256(
+                f"{seed}:{trial_number}:{decision['memory_digest']}:{decision['selected_key']}".encode()).hexdigest()
+            decision_audit.append(decision)
+            emit({"type": "research_decision", "decision": decision})
         else:
             available = [p for p in candidates if key(p) not in used]
             if not available:
@@ -259,7 +273,7 @@ def select(method, baseline, data, metric, config, memory, seed, emit):
             "diagnosis_search_selection_included": True}
     return {"model": best, "temperature": temperature, "validation_loss": best_loss, "selected_params": chosen,
             "diagnostics": diag, "hypotheses": claims, "trials": trials, "costs": cost,
-            "memory_matches": len(prior), "failed_experiments": sum(t["validation_gain"] <= 0 for t in trials),
+            "decision_audit": decision_audit, "memory_matches": len(prior), "failed_experiments": sum(t["validation_gain"] <= 0 for t in trials),
             "first_useful_trial": next((t["number"] for t in trials if t["validation_gain"] > 0), None),
             "first_useful_cpu_seconds": next((t["discovery_cpu_seconds"] for t in trials if t["validation_gain"] > 0), None),
             "first_useful_wall_seconds": next((t["discovery_wall_seconds"] for t in trials if t["validation_gain"] > 0), None)}

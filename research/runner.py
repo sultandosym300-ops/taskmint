@@ -16,7 +16,7 @@ from research.data import DATASETS, load_task
 from research.engine import checkpoint, fingerprint, initial_model, predict, select
 from research.evaluation import diagnose, interval, loss, paired_proof
 
-PRIMARY_METHODS = ("original", "finetune", "optuna", "random_search", "taskmint_cold", "taskmint_full", "taskmint_no_targeting")
+PRIMARY_METHODS = ("original", "finetune", "optuna", "random_search", "taskmint_cold", "taskmint_full", "taskmint_no_targeting", "research_intelligence")
 METHODS = (*PRIMARY_METHODS, "taskmint_explore")
 DEFAULT = {"datasets": list(DATASETS), "seeds": [17, 29, 43, 71, 101], "methods": list(PRIMARY_METHODS),
            "trials": 4, "epochs": 15, "seconds": 15., "hidden": 16, "metric": "auto", "memory_warmup": True}
@@ -61,7 +61,7 @@ def validate(config):
     if len(set(result["methods"])) != len(result["methods"]):
         raise ValueError("Methods must be unique")
     if not result["seeds"] or len(result["seeds"]) > 10 or len(set(result["seeds"])) != len(result["seeds"]):
-        raise ValueError("Provide 1–10 unique seeds")
+        raise ValueError("Provide 1РІР‚вЂњ10 unique seeds")
     if any(not isinstance(seed, int) or not 0 <= seed < 2**31 - 1 for seed in result["seeds"]):
         raise ValueError("Seeds must be nonnegative bounded integers")
     for name, lower, upper in (("trials", 1, 12), ("epochs", 1, 100), ("hidden", 4, 64)):
@@ -199,6 +199,7 @@ def run_benchmark(config, memory=None, emit=lambda event: None):
                                          comparisons=max(len(config["methods"]) - 1, 1))
                     row = {"dataset": name, "task": data.task, "seed": seed, "method": method, "metric": metric,
                            "initial_checkpoint_sha256": initial_sha, "common_setup_costs": common_cost,
+                           "test_access_before_freeze": False,
                            **{k: v for k, v in selection.items() if k not in ("model", "temperature")},
                            "test_loss": loss(task.test_y, after, metric), "test_metrics": diagnose(task.test_y, after, data.task),
                            "proof": proof, "checkpoint": {**checkpoint(selection["model"]),
