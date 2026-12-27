@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from backend.autonomy import publish_versions
+from backend.autonomy import AutonomyJobs, publish_versions
 from backend.store import Store, now
 
 
@@ -18,7 +18,7 @@ def _seed_job(path, ident):
         db.execute('INSERT INTO users(id,email,password,created) VALUES (?,?,?,?)',
                    ('owner', f'{ident}@example.test', 'not-used', at))
         db.execute('INSERT INTO research_runs VALUES (?,?,?,?,?,?,?,?,?)',
-                   (ident, 'owner', 'running', '{}', '[]', None, None, at, at))
+                   (ident, 'owner', 'running', '{"protocol":"autonomy"}', '[]', None, None, at, at))
 
 
 def _blobs(candidate=b'candidate-v1'):
@@ -125,3 +125,40 @@ def test_lineage_mismatch_and_nonrunning_job_are_not_published(tmp_path):
     with pytest.raises(InterruptedError, match='no longer active'):
         publish_versions(store, ident, 'owner', payloads, {})
     assert _rows(store, ident) == []
+
+
+def test_versions_proof_and_completed_state_finalize_in_one_transaction(tmp_path):
+    store = Store(tmp_path / 'finalize.sqlite3')
+    ident = uuid4().hex
+    _seed_job(store.path, ident)
+    result = {'proof': {'accepted': True, 'baseline': 2.0, 'candidate': 1.0}}
+
+    publish_versions(store, ident, 'owner', _blobs(), result, finalize=True)
+
+    job = store.scoped('owner')
+    with store.conn() as db:
+        row = db.execute('SELECT state,result FROM research_runs WHERE id=?', (ident,)).fetchone()
+    assert row['state'] == 'completed'
+    saved = json.loads(row['result'])
+    assert saved['proof']['accepted'] is True
+    assert {v['role'] for v in saved['versions']} == {'original', 'candidate'}
+    assert len(_rows(job, ident)) == 2
+
+
+def test_failed_run_hides_orphaned_candidate_versions(tmp_path):
+    store = Store(tmp_path / 'orphan-hidden.sqlite3')
+    ident = uuid4().hex
+    _seed_job(store.path, ident)
+    with store.conn() as db:
+        for blob in _blobs():
+            db.execute('INSERT INTO autonomy_versions VALUES (?,?,?,?,?,?,?)',
+                       (ident, 'owner', blob['role'], blob['format'], blob['filename'], blob['payload'],
+                        hashlib.sha256(blob['payload']).hexdigest()))
+        db.execute("UPDATE research_runs SET state='failed',error='interrupted' WHERE id=?", (ident,))
+
+    jobs = AutonomyJobs(store.scoped('owner'))
+
+    assert jobs.versions(ident) == []
+    payload, filename, _ = jobs.download(ident, 'selected')
+    assert payload == b'baseline-v1'
+    assert filename == 'original.json'

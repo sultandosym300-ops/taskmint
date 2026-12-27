@@ -1,7 +1,29 @@
 import hashlib
 import json
+import multiprocessing
+import os
+import time
 
 import pytest
+
+
+def _crash_publish_after_manifest(root, ready):
+    from storage.atomic import AtomicArtifactStore
+
+    store = AtomicArtifactStore(root)
+    replace = store._atomic_replace
+
+    def replace_then_pause(stage, temporary, final):
+        replace(stage, temporary, final)
+        if stage == "manifest":
+            ready.set()
+            # The parent terminates this process at the exact post-replace,
+            # pre-confirmation window. The timeout only prevents a hung test.
+            time.sleep(30)
+
+    store._atomic_replace = replace_then_pause
+    store.publish("model-after-commit", b"new verified candidate",
+                  {"lineage": {"parent_sha256": "c" * 64}})
 
 
 def test_publication_is_content_addressed_and_idempotent(tmp_path):
@@ -161,3 +183,43 @@ def test_missing_manifest_object_and_metadata_mismatch_are_reported(tmp_path):
     manifest_path.write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="metadata integrity"):
         store.read("model-1")
+
+
+def test_process_crash_after_manifest_replace_recovers_pending_journal_idempotently(tmp_path):
+    """Exercise the real process boundary after publication pointer replace."""
+    from storage.atomic import AtomicArtifactStore
+
+    store = AtomicArtifactStore(tmp_path)
+    baseline = b"last confirmed baseline"
+    store.publish("baseline", baseline, {"lineage": {"parent_sha256": "d" * 64}})
+
+    context = multiprocessing.get_context("spawn")
+    ready = context.Event()
+    child = context.Process(target=_crash_publish_after_manifest, args=(str(tmp_path), ready))
+    child.start()
+    try:
+        assert ready.wait(20), "publisher never reached the post-manifest boundary"
+        child.terminate()
+        child.join(10)
+        assert not child.is_alive()
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join(10)
+
+    restarted = AtomicArtifactStore(tmp_path)
+    before = restarted.check()
+    assert "model-after-commit" in before["published"]
+    assert "model-after-commit.pending.json" in before["incomplete"]
+    assert restarted.read("baseline")[0] == baseline
+    assert restarted.read("model-after-commit")[0] == b"new verified candidate"
+
+    recovered = restarted.recover()
+    assert recovered["incomplete"] == 0
+    assert recovered["recovered_journals"] == ["model-after-commit.pending.json"]
+    assert restarted.read("baseline")[0] == baseline
+    assert restarted.read("model-after-commit")[0] == b"new verified candidate"
+
+    again = restarted.recover()
+    assert again["recovered_journals"] == []
+    assert again["incomplete"] == 0

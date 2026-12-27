@@ -78,7 +78,12 @@ class AutonomyJobs(Benchmarks):
         return self.get(ident)
 
     def versions(self, ident):
-        self.get(ident)
+        job = self.get(ident)
+        # Version rows and the proof result are finalized in one transaction.
+        # Legacy/orphaned rows attached to a failed run stay hidden pending an
+        # integrity audit; they are not treated as a published candidate.
+        if job['state'] != 'completed' or job.get('result') is None:
+            return []
         with self.store.conn() as db:
             return [dict(row) for row in db.execute('SELECT role,format,filename,sha,length(payload) AS bytes FROM autonomy_versions WHERE run=? AND owner=? ORDER BY role',(ident,self.store.owner))]
 
@@ -100,7 +105,7 @@ class AutonomyJobs(Benchmarks):
         return row['payload'],row['filename'],media
 
 
-def publish_versions(store, ident, owner, blobs, result):
+def publish_versions(store, ident, owner, blobs, result, finalize=False):
     """Atomically and idempotently publish a run's immutable version set.
 
     All bytes and lineage are validated before acquiring the SQLite write lock;
@@ -155,6 +160,8 @@ def publish_versions(store, ident, owner, blobs, result):
                     any(prior[role][key] != checked[role][key] for key in ('format', 'filename', 'payload', 'sha'))
                     for role in prior):
                 raise ValueError('A different artifact set has already been published for this run')
+            if finalize and job['state'] != 'completed':
+                raise ValueError('Artifacts exist without a completed publication; manual integrity review is required')
             return sorted(prior)
         if job['state'] != 'running':
             raise InterruptedError('Research job is no longer active; artifacts were not published')
@@ -164,6 +171,19 @@ def publish_versions(store, ident, owner, blobs, result):
             item = checked[role]
             db.execute('INSERT INTO autonomy_versions VALUES (?,?,?,?,?,?,?)',
                        (ident, owner, role, item['format'], item['filename'], item['payload'], item['sha']))
+        if finalize:
+            published = [{key: item[key] for key in ('role', 'format', 'filename', 'sha')}
+                         | {'bytes': len(item['payload'])} for item in checked.values()]
+            final_result = dict(result)
+            final_result['versions'] = sorted(published, key=lambda item: item['role'])
+            changed = db.execute("UPDATE research_runs SET state='completed',result=?,error=NULL,updated=? "
+                                 "WHERE id=? AND owner=? AND state='running'",
+                                 (json.dumps(final_result, allow_nan=False), now(), ident, owner)).rowcount
+            if not changed:
+                raise InterruptedError('Research job changed before artifact publication committed')
+            for index, case in enumerate(final_result.get('memory_cases', [])):
+                db.execute('INSERT INTO research_memory VALUES (?,?,?,?)',
+                           (ident, owner, str(index), json.dumps(case, allow_nan=False)))
     return sorted(checked)
 
 
@@ -194,7 +214,7 @@ def execute_job(store, ident, config, memory, emit):
         result, candidate = run_uploaded(json.loads(model['payload']),dataset['payload'],config,memory,emit)
         blobs = [{'role':'original','filename':'original-model.json','format':'json','payload':model['payload']},
                  {'role':'candidate','filename':'candidate-model.json','format':'json','payload':json.dumps(candidate,allow_nan=False).encode()}]
-    publish_versions(store, ident, owner, blobs, result)
+    publish_versions(store, ident, owner, blobs, result, finalize=True)
     result['versions'] = AutonomyJobs(scoped,config.get('protocol','autonomy')).versions(ident)
     return result
 

@@ -274,6 +274,34 @@ class AtomicArtifactStore:
             os.replace(source, target)
             self._fsync_directory(self.quarantine)
             isolated.append(target.name)
+
+        # A process can die after the manifest replace (publication is visible)
+        # but before it removes the pending journal. Resolve only journals whose
+        # canonical manifest exactly matches the durable, fully verified object.
+        # A journal without a matching publication is intentionally retained: a
+        # recovery pass must never infer approval and publish it on its own.
+        recovered_journals = []
+        for journal_path in sorted(self.journal.glob("*.pending.json")):
+            key = journal_path.name[:-len(".pending.json")]
+            try:
+                pending = json.loads(journal_path.read_text(encoding="utf-8"))
+                if (not isinstance(pending, dict)
+                        or set(pending) != {"format", "manifest"}
+                        or pending["format"] != "taskmint.artifact-journal/1"
+                        or not isinstance(pending["manifest"], dict)
+                        or pending["manifest"].get("key") != key):
+                    continue
+                current = self._read_manifest(key)
+                if current != pending["manifest"]:
+                    continue
+                self.read(key)
+                journal_path.unlink()
+                self._fsync_directory(self.journal)
+                recovered_journals.append(journal_path.name)
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+                # Preserve malformed or unverifiable journals for inspection.
+                continue
         after = self.check()
-        return {"incomplete": len(after["incomplete"]), "isolated": sorted(isolated),
+        return {"incomplete": len(after["incomplete"]), "recovered_journals": sorted(recovered_journals),
+                "isolated": sorted(isolated),
                 "remaining_temporary_files": after["temporary_files"], "inventory": after}
