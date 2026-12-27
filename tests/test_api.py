@@ -1,4 +1,10 @@
 import time
+import os
+import signal
+import subprocess
+import sys
+import json
+from pathlib import Path
 
 import pytest
 
@@ -118,3 +124,63 @@ def test_restarts_record_interruption(tmp_path):
             Supervisor(store).start()
     finally:
         supervisor.close()
+
+
+def test_killed_worker_process_recovers_as_failed_without_publishing_candidate(tmp_path):
+    """Exercise a real worker death and a separate recovery process on one DB."""
+    path = tmp_path / "worker-crash.sqlite"
+    store = Store(path)
+    store.setup()
+    model_payload, dataset_payload = synthetic("regression")
+    model = store.artifact("model", "baseline", model_payload, {})
+    dataset = store.artifact("dataset", "crash fixture", dataset_payload,
+                             {"synthetic": True, "fingerprint": "crash-fixture", "_holdout_keys": []})
+    run = store.create_run(model, dataset, {
+        "metric": "mae", "trials": 3, "epochs": 100, "seconds": 60,
+        "tolerance": .07, "seed": 42,
+    })
+    assert store.claim()["id"] == run["id"]
+    baseline_sha = store.get_artifact(model["id"], "model")["sha"]
+
+    root = Path(__file__).resolve().parents[1]
+    child = subprocess.Popen([sys.executable, "-m", "workers.job", str(path), run["id"]], cwd=root,
+                             env={**os.environ, "PYTHONUNBUFFERED": "1"})
+    try:
+        deadline = time.monotonic() + 15
+        checkpoint_seen = False
+        while time.monotonic() < deadline and child.poll() is None:
+            with store.conn() as db:
+                checkpoint_seen = db.execute("SELECT 1 FROM checkpoints WHERE run=? LIMIT 1",
+                                             (run["id"],)).fetchone() is not None
+                payloads = db.execute("SELECT payload FROM events WHERE run=?", (run["id"],)).fetchall()
+                epoch_seen = any(json.loads(row[0]).get("type") == "epoch" for row in payloads)
+            if checkpoint_seen and epoch_seen:
+                break
+            time.sleep(.03)
+        assert checkpoint_seen and epoch_seen, "Worker did not reach a durable checkpoint before timeout"
+        if os.name == "nt":
+            child.send_signal(signal.SIGTERM)
+        else:
+            child.send_signal(signal.SIGKILL)
+        child.wait(timeout=5)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+
+    # Start a fresh TaskMint app in an independent OS process on the same DB.
+    recovery = subprocess.run([
+        sys.executable, "-c",
+        "from fastapi.testclient import TestClient; from backend.main import create_app; "
+        "from backend.store import Store; import sys; p=sys.argv[1]; i=sys.argv[2]; "
+        "c=TestClient(create_app(p,False)); c.__enter__(); r=Store(p).run(i); "
+        "print(r['state'], bool(r['report']), r['error']); c.__exit__(None,None,None)",
+        str(path), run["id"],
+    ], cwd=root, capture_output=True, text=True, timeout=15)
+    assert recovery.returncode == 0, recovery.stderr
+    assert recovery.stdout.startswith("failed False Local service restarted during the experiment")
+    assert store.get_artifact(model["id"], "model")["sha"] == baseline_sha
+    assert store.run(run["id"])["report"] is None
+    with store.conn() as db:
+        assert db.execute("SELECT COUNT(*) FROM checkpoints WHERE run=?", (run["id"],)).fetchone()[0] > 0
+        assert db.execute("SELECT COUNT(*) FROM autonomy_versions WHERE run=?", (run["id"],)).fetchone()[0] == 0

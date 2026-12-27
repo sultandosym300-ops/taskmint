@@ -1,4 +1,5 @@
 """Scientific contracts for the independent comparison engine."""
+import json
 import numpy as np
 import pytest
 
@@ -85,16 +86,17 @@ def test_fixed_seed_reproduces_selection_and_test_loss():
 def test_test_label_changes_cannot_change_selected_experiments(monkeypatch):
     from research import runner
     real = runner.load_task
-    a = run_benchmark(small())
+    shared = small(methods=["taskmint_cold", "random_search", "optuna"])
+    a = run_benchmark(shared)
     def changed(name, seed):
         task = real(name, seed)
         task.test_y[:] = np.roll(task.test_y, 1)
         return task
     monkeypatch.setattr(runner, "load_task", changed)
-    b = run_benchmark(small())
-    assert [r["selected_params"] for r in a["rows"]] == [r["selected_params"] for r in b["rows"]]
-    assert [r["validation_loss"] for r in a["rows"]] == [r["validation_loss"] for r in b["rows"]]
-    assert a["rows"][0]["test_loss"] != b["rows"][0]["test_loss"]
+    b = run_benchmark(shared)
+    key = lambda report: [(r["method"], r["selected_params"], r["validation_loss"]) for r in report["rows"]]
+    assert key(a) == key(b)
+    assert [r["test_loss"] for r in a["rows"]] != [r["test_loss"] for r in b["rows"]]
 
 
 def test_actual_optuna_and_all_ablations_have_equal_search_caps():
@@ -103,6 +105,18 @@ def test_actual_optuna_and_all_ablations_have_equal_search_caps():
     assert len(report["rows"]) == 6
     assert len(next(r for r in report["rows"] if r["method"] == "optuna")["trials"]) == 2
     assert all(r["costs"]["epochs"] <= 6 for r in report["rows"])
+
+
+def test_fair_random_taskmint_optuna_share_seeded_split_and_search_budget():
+    report = run_benchmark(small(methods=["taskmint_cold", "random_search", "optuna"], trials=3, epochs=2))
+    rows = {row["method"]: row for row in report["rows"]}
+    assert set(rows) == {"taskmint_cold", "random_search", "optuna"}
+    assert len({row["initial_checkpoint_sha256"] for row in rows.values()}) == 1
+    assert all(row["costs"]["trial_cap"] == 3 for row in rows.values())
+    assert all(row["costs"]["epoch_cap"] == 6 for row in rows.values())
+    assert all(len(row["trials"]) == 3 for row in rows.values())
+    assert len({json.dumps(t["params"], sort_keys=True) for t in rows["random_search"]["trials"]}) == 3
+    assert len({tuple(report["dataset_manifests"][0][part]) for part in ("train", "calibration", "validation", "test")}) == 4
 
 
 def test_invalid_configuration_fails_instead_of_silent_metric_substitution():

@@ -193,6 +193,7 @@ def select(method, baseline, data, metric, config, memory, seed, emit):
     best, temperature, best_loss, chosen = deepcopy(baseline), 1., diag["baseline"], None
     trials, used = [], set()
     study = None
+    random = np.random.default_rng(seed + 500) if method == "random_search" else None
     if method == "optuna":
         import optuna
         optuna.logging.set_verbosity(optuna.logging.WARNING)
@@ -214,6 +215,12 @@ def select(method, baseline, data, metric, config, memory, seed, emit):
                           selection=.75 if targeted == "selection" else 1.,
                           calibration=asked.suggest_categorical("calibration", [False, True]) if data.task == "classification" else False)
             reason = "Seeded Optuna TPE over the same admissible learning/data/calibration parameters."
+        elif random is not None:
+            available = [p for p in candidates if key(p) not in used]
+            if not available:
+                break
+            params = available[int(random.integers(0, len(available)))]
+            reason = "Uniform random draw without replacement from the same admissible parameter set; seeded before test evaluation."
         else:
             available = [p for p in candidates if key(p) not in used]
             if not available:

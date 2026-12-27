@@ -3,21 +3,49 @@ from copy import deepcopy
 import platform
 import sys
 from time import monotonic, process_time
+from threading import Event, Thread
 from uuid import uuid4
 
 import numpy as np
 import scipy
 import sklearn
+import psutil
 from threadpoolctl import threadpool_limits
 
 from research.data import DATASETS, load_task
 from research.engine import checkpoint, fingerprint, initial_model, predict, select
 from research.evaluation import diagnose, interval, loss, paired_proof
 
-PRIMARY_METHODS = ("original", "finetune", "optuna", "taskmint_cold", "taskmint_full", "taskmint_no_targeting")
+PRIMARY_METHODS = ("original", "finetune", "optuna", "random_search", "taskmint_cold", "taskmint_full", "taskmint_no_targeting")
 METHODS = (*PRIMARY_METHODS, "taskmint_explore")
 DEFAULT = {"datasets": list(DATASETS), "seeds": [17, 29, 43, 71, 101], "methods": list(PRIMARY_METHODS),
            "trials": 4, "epochs": 15, "seconds": 15., "hidden": 16, "metric": "auto", "memory_warmup": True}
+
+
+def measured_rss_call(function):
+    """Measure this process's sampled RSS peak while a single benchmark arm runs."""
+    process = psutil.Process()
+    start = process.memory_info().rss
+    peak = [start]
+    stop = Event()
+
+    def sample():
+        while not stop.wait(.01):
+            try:
+                peak[0] = max(peak[0], process.memory_info().rss)
+            except psutil.Error:
+                return
+
+    thread = Thread(target=sample, name="taskmint-rss-sampler", daemon=True)
+    thread.start()
+    try:
+        result = function()
+        peak[0] = max(peak[0], process.memory_info().rss)
+        return result, {"rss_start_bytes": start, "rss_end_bytes": process.memory_info().rss,
+                        "peak_rss_bytes_sampled": peak[0], "rss_sampling_interval_seconds": .01}
+    finally:
+        stop.set()
+        thread.join(timeout=.2)
 
 
 def validate(config):
@@ -78,7 +106,7 @@ def summarize(rows):
                    "cpu_seconds": interval([r["costs"]["cpu_seconds"] for r in target]),
                    "mean_training_runs": float(np.mean([r["costs"]["training_runs"] for r in target])),
                    "failed_experiments": sum(r["failed_experiments"] for r in target), "contrasts": {}}
-            for reference in ("original", "optuna", "taskmint_cold", "taskmint_no_targeting"):
+            for reference in ("original", "optuna", "random_search", "taskmint_cold", "taskmint_no_targeting"):
                 if reference == method:
                     continue
                 pairs = [(r, next((b for b in part if b["seed"] == r["seed"] and b["method"] == reference), None)) for r in target]
@@ -153,8 +181,10 @@ def run_benchmark(config, memory=None, emit=lambda event: None):
                 rotation = seed % len(order)
                 for method in order[rotation:] + order[:rotation]:
                     emit({"type": "arm_started", "dataset": name, "seed": seed, "method": method})
-                    selection = select(method, baseline, data, metric, config, frozen_memory, seed,
-                                       lambda event, m=method: emit({**event, "dataset": name, "seed": seed, "method": m}))
+                    selection, memory_cost = measured_rss_call(lambda: select(
+                        method, baseline, data, metric, config, frozen_memory, seed,
+                        lambda event, m=method: emit({**event, "dataset": name, "seed": seed, "method": m})))
+                    selection["costs"].update(memory_cost)
                     selected.append((method, selection))
                     memory_cases.extend(cases_for(name, data, method, selection, seed))
                 emit({"type": "selection_frozen", "dataset": name, "seed": seed,

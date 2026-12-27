@@ -100,6 +100,73 @@ class AutonomyJobs(Benchmarks):
         return row['payload'],row['filename'],media
 
 
+def publish_versions(store, ident, owner, blobs, result):
+    """Atomically and idempotently publish a run's immutable version set.
+
+    All bytes and lineage are validated before acquiring the SQLite write lock;
+    insertion is one transaction. Existing rows are never replaced. Exact
+    replays succeed, while conflicting replays fail without changing storage.
+    """
+    if not isinstance(blobs, list) or not blobs:
+        raise ValueError('At least one model artifact is required')
+    checked = {}
+    for blob in blobs:
+        if (not isinstance(blob, dict) or blob.get('role') not in ('original', 'candidate')
+                or not isinstance(blob.get('payload'), bytes) or not blob['payload']
+                or len(blob['payload']) > 100_000_000
+                or not isinstance(blob.get('filename'), str) or not blob['filename']
+                or not isinstance(blob.get('format'), str) or not blob['format']):
+            raise ValueError('Invalid bounded model artifact')
+        role = blob['role']
+        if role in checked:
+            raise ValueError('Duplicate model artifact role')
+        checked[role] = {'role': role, 'format': blob['format'], 'filename': blob['filename'],
+                         'payload': blob['payload'], 'sha': hashlib.sha256(blob['payload']).hexdigest()}
+
+    lineage = result.get('lineage') if isinstance(result, dict) else None
+    if lineage is not None:
+        if not isinstance(lineage, dict) or lineage.get('format') != 'taskmint.repair-lineage/1':
+            raise ValueError('Candidate lineage format is invalid')
+        if {'original', 'candidate'} - checked.keys():
+            raise ValueError('Lineage requires both original and candidate artifacts')
+        def canonical_hash(payload):
+            try:
+                value = json.loads(payload)
+                return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
+            except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+                raise ValueError('Lineage-bound artifact is not valid JSON') from exc
+        if canonical_hash(checked['original']['payload']) != lineage.get('baseline_payload_sha256'):
+            raise ValueError('Original artifact does not match candidate lineage')
+        if canonical_hash(checked['candidate']['payload']) != lineage.get('candidate_artifact_sha256'):
+            raise ValueError('Candidate artifact does not match candidate lineage')
+        if lineage.get('candidate_parent_sha256') != lineage.get('baseline_adapter_sha256'):
+            raise ValueError('Candidate parent does not match the baseline lineage')
+
+    with store.conn() as db:
+        db.execute('BEGIN IMMEDIATE')
+        job = db.execute('SELECT state,owner FROM research_runs WHERE id=?', (ident,)).fetchone()
+        if job is None or job['owner'] != owner:
+            raise KeyError('Research job not found')
+        prior = {row['role']: dict(row) for row in db.execute(
+            'SELECT role,format,filename,payload,sha FROM autonomy_versions WHERE run=? AND owner=?',
+            (ident, owner))}
+        if prior:
+            if prior.keys() != checked.keys() or any(
+                    any(prior[role][key] != checked[role][key] for key in ('format', 'filename', 'payload', 'sha'))
+                    for role in prior):
+                raise ValueError('A different artifact set has already been published for this run')
+            return sorted(prior)
+        if job['state'] != 'running':
+            raise InterruptedError('Research job is no longer active; artifacts were not published')
+        for role in ('original', 'candidate'):
+            if role not in checked:
+                continue
+            item = checked[role]
+            db.execute('INSERT INTO autonomy_versions VALUES (?,?,?,?,?,?,?)',
+                       (ident, owner, role, item['format'], item['filename'], item['payload'], item['sha']))
+    return sorted(checked)
+
+
 def execute_job(store, ident, config, memory, emit):
     """Called only inside the supervised child. No owner identifier is accepted from HTTP."""
     with store.conn() as db:
@@ -127,13 +194,7 @@ def execute_job(store, ident, config, memory, emit):
         result, candidate = run_uploaded(json.loads(model['payload']),dataset['payload'],config,memory,emit)
         blobs = [{'role':'original','filename':'original-model.json','format':'json','payload':model['payload']},
                  {'role':'candidate','filename':'candidate-model.json','format':'json','payload':json.dumps(candidate,allow_nan=False).encode()}]
-    with store.conn() as db:
-        if db.execute('SELECT state FROM research_runs WHERE id=?',(ident,)).fetchone()[0] != 'running':
-            raise InterruptedError('Job cancelled before version persistence')
-        for blob in blobs:
-            if blob['role'] not in ('original','candidate') or not isinstance(blob['payload'],bytes) or len(blob['payload']) > 100_000_000:
-                raise ValueError('Invalid bounded adapter artifact')
-            db.execute('INSERT INTO autonomy_versions VALUES (?,?,?,?,?,?,?)',(ident,owner,blob['role'],blob['format'],blob['filename'],blob['payload'],hashlib.sha256(blob['payload']).hexdigest()))
+    publish_versions(store, ident, owner, blobs, result)
     result['versions'] = AutonomyJobs(scoped,config.get('protocol','autonomy')).versions(ident)
     return result
 
