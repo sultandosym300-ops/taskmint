@@ -1,0 +1,347 @@
+{
+  "taskmint_cold": {
+    "runs": 15,
+    "test_loss_by_dataset": {
+      "diabetes": {
+        "mean": 47.04142331486577,
+        "sd": 2.070800685598302
+      },
+      "breast_cancer": {
+        "mean": 0.10719967443242169,
+        "sd": 0.03505943055542067
+      },
+      "wine": {
+        "mean": 0.28304039815237364,
+        "sd": 0.10956453858887337
+      }
+    },
+    "mean_cpu_seconds_per_run": 0.08854166666666667,
+    "mean_budget_utilization_fraction": 0.0014756944444444444,
+    "mean_trials": 4,
+    "failed_trials": 0,
+    "learning_rate_family_counts": {
+      "0.0005": 0,
+      "0.003": 58,
+      "0.015": 2
+    },
+    "learning_rate_family_coverage_fraction": 0.6666666666666666,
+    "full_tuple_unique_count": 12,
+    "within_run_duplicate_selections": 0,
+    "cpu_seconds_per_positive_validation_trial": 0.0203125,
+    "best_so_far_validation_loss_by_trial": {
+      "1": 16.752545275330085,
+      "2": 16.384787191330478,
+      "3": 16.292586176166115,
+      "4": 16.221502588834202
+    },
+    "per_trial_test_curve": "NOT_MEASURED: test arrays were intentionally evaluated only after all trial choices were frozen."
+  },
+  "random_search": {
+    "runs": 15,
+    "test_loss_by_dataset": {
+      "diabetes": {
+        "mean": 48.466151127543846,
+        "sd": 3.712739553522569
+      },
+      "breast_cancer": {
+        "mean": 0.10037758125163591,
+        "sd": 0.03395534761677605
+      },
+      "wine": {
+        "mean": 0.206919516366342,
+        "sd": 0.09981965697179875
+      }
+    },
+    "mean_cpu_seconds_per_run": 0.090625,
+    "mean_budget_utilization_fraction": 0.0015104166666666666,
+    "mean_trials": 4,
+    "failed_trials": 0,
+    "learning_rate_family_counts": {
+      "0.0005": 15,
+      "0.003": 24,
+      "0.015": 21
+    },
+    "learning_rate_family_coverage_fraction": 1.0,
+    "full_tuple_unique_count": 25,
+    "within_run_duplicate_selections": 0,
+    "cpu_seconds_per_positive_validation_trial": 0.01953125,
+    "best_so_far_validation_loss_by_trial": {
+      "1": 17.210177467832633,
+      "2": 16.739940642443706,
+      "3": 16.06902522726725,
+      "4": 15.98889592495141
+    },
+    "per_trial_test_curve": "NOT_MEASURED: test arrays were intentionally evaluated only after all trial choices were frozen."
+  },
+  "optuna": {
+    "runs": 15,
+    "test_loss_by_dataset": {
+      "diabetes": {
+        "mean": 47.64623798936573,
+        "sd": 2.309536445360209
+      },
+      "breast_cancer": {
+        "mean": 0.1001305628839829,
+        "sd": 0.029831803447068275
+      },
+      "wine": {
+        "mean": 0.24301894420068207,
+        "sd": 0.09888404441146209
+      }
+    },
+    "mean_cpu_seconds_per_run": 0.10208333333333333,
+    "mean_budget_utilization_fraction": 0.001701388888888889,
+    "mean_trials": 4,
+    "failed_trials": 0,
+    "learning_rate_family_counts": {
+      "0.0005": 14,
+      "0.003": 27,
+      "0.015": 19
+    },
+    "learning_rate_family_coverage_fraction": 1.0,
+    "full_tuple_unique_count": 29,
+    "within_run_duplicate_selections": 7,
+    "cpu_seconds_per_positive_validation_trial": 0.02109375,
+    "best_so_far_validation_loss_by_trial": {
+      "1": 17.05895398912373,
+      "2": 16.816415636745056,
+      "3": 16.027763994784948,
+      "4": 16.000804242526517
+    },
+    "per_trial_test_curve": "NOT_MEASURED: test arrays were intentionally evaluated only after all trial choices were frozen."
+  },
+  "research_intelligence_phase4": {
+    "runs": 15,
+    "test_loss_by_dataset": {
+      "diabetes": {
+        "mean": 52.015677802945056,
+        "sd": 3.267589272246223
+      },
+      "breast_cancer": {
+        "mean": 0.17589378551066562,
+        "sd": 0.040477762337498384
+      },
+      "wine": {
+        "mean": 0.748308480516285,
+        "sd": 0.06229236077351939
+      }
+    },
+    "mean_cpu_seconds_per_run": 0.10625,
+    "mean_budget_utilization_fraction": 0.0017708333333333332,
+    "mean_trials": 4,
+    "failed_trials": 0,
+    "learning_rate_family_counts": {
+      "0.0005": 60,
+      "0.003": 0,
+      "0.015": 0
+    },
+    "learning_rate_family_coverage_fraction": 0.3333333333333333,
+    "full_tuple_unique_count": 4,
+    "within_run_duplicate_selections": 0,
+    "cpu_seconds_per_positive_validation_trial": 0.0234375,
+    "best_so_far_validation_loss_by_trial": {
+      "1": 18.595598659749506,
+      "2": 18.443144303450108,
+      "3": 18.435524099428136,
+      "4": 18.433467091183314
+    },
+    "per_trial_test_curve": "NOT_MEASURED: test arrays were intentionally evaluated only after all trial choices were frozen."
+  },
+  "research_intelligence": {
+    "runs": 15,
+    "test_loss_by_dataset": {
+      "diabetes": {
+        "mean": 50.39734306116803,
+        "sd": 4.040853647809894
+      },
+      "breast_cancer": {
+        "mean": 0.10978409240000471,
+        "sd": 0.04072839445451044
+      },
+      "wine": {
+        "mean": 0.27959350869025895,
+        "sd": 0.10978192267649431
+      }
+    },
+    "mean_cpu_seconds_per_run": 0.1,
+    "mean_budget_utilization_fraction": 0.0016666666666666668,
+    "mean_trials": 4,
+    "failed_trials": 0,
+    "learning_rate_family_counts": {
+      "0.0005": 15,
+      "0.003": 20,
+      "0.015": 25
+    },
+    "learning_rate_family_coverage_fraction": 1.0,
+    "full_tuple_unique_count": 37,
+    "within_run_duplicate_selections": 0,
+    "cpu_seconds_per_positive_validation_trial": 0.021354166666666667,
+    "best_so_far_validation_loss_by_trial": {
+      "1": 17.170296654586714,
+      "2": 17.09571724080623,
+      "3": 16.854540273542415,
+      "4": 16.845596377981767
+    },
+    "per_trial_test_curve": "NOT_MEASURED: test arrays were intentionally evaluated only after all trial choices were frozen."
+  },
+  "ri_validation_only": {
+    "runs": 15,
+    "test_loss_by_dataset": {
+      "diabetes": {
+        "mean": 50.39734306116803,
+        "sd": 4.040853647809894
+      },
+      "breast_cancer": {
+        "mean": 0.12081640856886151,
+        "sd": 0.05298159919850814
+      },
+      "wine": {
+        "mean": 0.43300446649576874,
+        "sd": 0.30386511204052197
+      }
+    },
+    "mean_cpu_seconds_per_run": 0.09791666666666667,
+    "mean_budget_utilization_fraction": 0.0016319444444444445,
+    "mean_trials": 4,
+    "failed_trials": 0,
+    "learning_rate_family_counts": {
+      "0.0005": 24,
+      "0.003": 12,
+      "0.015": 24
+    },
+    "learning_rate_family_coverage_fraction": 1.0,
+    "full_tuple_unique_count": 26,
+    "within_run_duplicate_selections": 0,
+    "cpu_seconds_per_positive_validation_trial": 0.021614583333333333,
+    "best_so_far_validation_loss_by_trial": {
+      "1": 17.170296654586714,
+      "2": 17.14664837337034,
+      "3": 16.90626228719189,
+      "4": 16.904257970644487
+    },
+    "per_trial_test_curve": "NOT_MEASURED: test arrays were intentionally evaluated only after all trial choices were frozen."
+  },
+  "ri_validation_uncertainty": {
+    "runs": 15,
+    "test_loss_by_dataset": {
+      "diabetes": {
+        "mean": 50.39734306116803,
+        "sd": 4.040853647809894
+      },
+      "breast_cancer": {
+        "mean": 0.12081640856886151,
+        "sd": 0.05298159919850814
+      },
+      "wine": {
+        "mean": 0.43300446649576874,
+        "sd": 0.30386511204052197
+      }
+    },
+    "mean_cpu_seconds_per_run": 0.09583333333333334,
+    "mean_budget_utilization_fraction": 0.0015972222222222223,
+    "mean_trials": 4,
+    "failed_trials": 0,
+    "learning_rate_family_counts": {
+      "0.0005": 24,
+      "0.003": 12,
+      "0.015": 24
+    },
+    "learning_rate_family_coverage_fraction": 1.0,
+    "full_tuple_unique_count": 26,
+    "within_run_duplicate_selections": 0,
+    "cpu_seconds_per_positive_validation_trial": 0.020833333333333332,
+    "best_so_far_validation_loss_by_trial": {
+      "1": 17.170296654586714,
+      "2": 17.14664837337034,
+      "3": 16.90626228719189,
+      "4": 16.904257970644487
+    },
+    "per_trial_test_curve": "NOT_MEASURED: test arrays were intentionally evaluated only after all trial choices were frozen."
+  },
+  "ri_validation_cost": {
+    "runs": 15,
+    "test_loss_by_dataset": {
+      "diabetes": {
+        "mean": 50.39734306116803,
+        "sd": 4.040853647809894
+      },
+      "breast_cancer": {
+        "mean": 0.12081640856886151,
+        "sd": 0.05298159919850814
+      },
+      "wine": {
+        "mean": 0.43300446649576874,
+        "sd": 0.30386511204052197
+      }
+    },
+    "mean_cpu_seconds_per_run": 0.10104166666666667,
+    "mean_budget_utilization_fraction": 0.0016840277777777778,
+    "mean_trials": 4,
+    "failed_trials": 0,
+    "learning_rate_family_counts": {
+      "0.0005": 24,
+      "0.003": 12,
+      "0.015": 24
+    },
+    "learning_rate_family_coverage_fraction": 1.0,
+    "full_tuple_unique_count": 26,
+    "within_run_duplicate_selections": 0,
+    "cpu_seconds_per_positive_validation_trial": 0.021354166666666667,
+    "best_so_far_validation_loss_by_trial": {
+      "1": 17.170296654586714,
+      "2": 17.14664837337034,
+      "3": 16.90626228719189,
+      "4": 16.904257970644487
+    },
+    "per_trial_test_curve": "NOT_MEASURED: test arrays were intentionally evaluated only after all trial choices were frozen."
+  },
+  "ri_validation_exploration": {
+    "runs": 15,
+    "test_loss_by_dataset": {
+      "diabetes": {
+        "mean": 50.39734306116803,
+        "sd": 4.040853647809894
+      },
+      "breast_cancer": {
+        "mean": 0.10978409240000471,
+        "sd": 0.04072839445451044
+      },
+      "wine": {
+        "mean": 0.257923271854388,
+        "sd": 0.10563351527045774
+      }
+    },
+    "mean_cpu_seconds_per_run": 0.096875,
+    "mean_budget_utilization_fraction": 0.0016145833333333333,
+    "mean_trials": 4,
+    "failed_trials": 0,
+    "learning_rate_family_counts": {
+      "0.0005": 15,
+      "0.003": 19,
+      "0.015": 26
+    },
+    "learning_rate_family_coverage_fraction": 1.0,
+    "full_tuple_unique_count": 37,
+    "within_run_duplicate_selections": 0,
+    "cpu_seconds_per_positive_validation_trial": 0.020833333333333332,
+    "best_so_far_validation_loss_by_trial": {
+      "1": 17.170296654586714,
+      "2": 17.09571724080623,
+      "3": 16.854540273542415,
+      "4": 16.831316934087354
+    },
+    "per_trial_test_curve": "NOT_MEASURED: test arrays were intentionally evaluated only after all trial choices were frozen."
+  },
+  "uncertainty_diagnostics": {
+    "matched_selected_decisions": 60,
+    "mean_absolute_prediction_error": 0.9639463626671709,
+    "mean_signed_prediction_error": 0.7230448461419865,
+    "coverage_within_predicted_mean_plus_minus_uncertainty": 0.06666666666666667,
+    "status": "DESCRIPTIVE_ONLY_NOT_CALIBRATED; selected outcomes only, no independent outcomes for alternatives and no repeated same-candidate seed panel."
+  },
+  "unavailable_metrics": {
+    "best_so_far_test_loss": "Prohibited/incompatible with fixed test boundary; only final frozen selection has test evaluation.",
+    "oracle_regret": "Not identifiable because unselected candidates have no independent outcomes.",
+    "full_candidate_ranking_quality": "Not identifiable for the same reason; selected-only residual diagnostic is not a ranking evaluation."
+  }
+}

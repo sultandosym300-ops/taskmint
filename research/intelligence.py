@@ -94,7 +94,7 @@ def infer_hypotheses(records, min_replicates=3, declared_hypotheses=()):
     return output
 
 
-def choose_next(candidates, history, remaining_budget, seed=0, excluded_keys=()):
+def choose_next(candidates, history, remaining_budget, seed=0, excluded_keys=(), variant="full"):
     """Choose a discrete candidate using validation UCB plus information value.
 
     Budget is in seconds and must be positive to launch. Each candidate uses
@@ -102,6 +102,8 @@ def choose_next(candidates, history, remaining_budget, seed=0, excluded_keys=())
     exploration bonus. This is a deterministic finite heuristic, not Bayesian
     optimization and not a guarantee of expected improvement.
     """
+    if variant not in {"full", "validation_only", "validation_uncertainty", "validation_cost", "validation_exploration"}:
+        raise ValueError("Unknown selector ablation variant")
     if not isinstance(candidates, (list, tuple)) or not isinstance(history, (list, tuple)):
         raise ValueError("candidates and history must be sequences")
     _reject_test_fields(history)
@@ -131,39 +133,67 @@ def choose_next(candidates, history, remaining_budget, seed=0, excluded_keys=())
             raise ValueError("Each candidate must be a parameter dictionary")
         available[_canonical(params)] = params
     history_by_key = {}
+    family_rows = {}
     for row in normalized:
         key = _canonical(row["params"])
-        if row["completed"] and key in available:
+        if row["completed"]:
             history_by_key.setdefault(key, []).append(row)
+            if "lr" in row["params"]:
+                family_rows.setdefault(_canonical(row["params"]["lr"]), []).append(row)
+    family_evidence = {}
+    for family_key, rows in family_rows.items():
+        family_evidence[family_key] = {
+            "observations": len(rows),
+            "mean_validation_gain": mean(row["validation_gain"] for row in rows),
+            "validation_gain_sd": pstdev(row["validation_gain"] for row in rows) if len(rows) > 1 else 0.,
+            "mean_cpu_seconds": mean(row["cpu_seconds"] for row in rows),
+        }
     estimated_costs = [row["cpu_seconds"] for row in normalized if row["completed"]]
     estimated_cost = mean(estimated_costs) if estimated_costs else 1.
     budget = max(0., float(remaining_budget))
     ranked = []
     for key, params in available.items():
-        observations = history_by_key.get(key, [])
+        exact_observations = history_by_key.get(key, [])
+        family_key = _canonical(params["lr"]) if "lr" in params else None
+        family_observations = family_rows.get(family_key, []) if family_key is not None else []
+        observations = exact_observations or family_observations
         count = len(observations)
         gains = [row["validation_gain"] for row in observations]
         avg = mean(gains) if gains else 0.
         uncertainty = pstdev(gains) if count > 1 else 0.
         information = 1. / math.sqrt(count + 1.)
-        candidate_cost = params.get("estimated_cost_seconds", estimated_cost)
+        family_cost = mean(row["cpu_seconds"] for row in family_observations) if family_observations else estimated_cost
+        candidate_cost = params.get("estimated_cost_seconds", family_cost)
         if not isinstance(candidate_cost, (int, float)) or not math.isfinite(candidate_cost) or candidate_cost <= 0:
             raise ValueError("Candidate estimated_cost_seconds must be finite and positive")
         # UCB exploration and information bonus are deliberately transparent.
         ucb = avg + math.sqrt(math.log(2. + len(normalized)) / (count + 1.)) * uncertainty
         cost_penalty = candidate_cost / max(budget, 1e-12) if budget > 0 else math.inf
-        score = ucb + information - .05 * cost_penalty
+        if variant == "validation_only":
+            score = avg
+        elif variant == "validation_uncertainty":
+            score = ucb
+        elif variant == "validation_cost":
+            score = avg - .05 * cost_penalty
+        elif variant == "validation_exploration":
+            score = avg + information
+        else:
+            score = ucb + information - .05 * cost_penalty
         if key in excluded:
             continue
         ranked.append({"key": key, "params": params, "observations": count,
+                       "evidence_source": "exact_candidate" if exact_observations else "learning_rate_family" if family_observations else "prior_only",
                        "mean_validation_gain": avg, "uncertainty": uncertainty,
                        "information_value": information, "estimated_cost_seconds": candidate_cost,
                        "score": score})
-    ranked.sort(key=lambda row: (-row["score"], row["key"]))
+    # Stable seed-keyed tie-break avoids a lexical bias toward parameter values
+    # such as the smallest learning rate while keeping replay deterministic.
+    ranked.sort(key=lambda row: (-row["score"], hashlib.sha256(
+        f"{seed}:{row['key']}".encode("utf-8")).hexdigest()))
     affordable = [row for row in ranked if row["estimated_cost_seconds"] <= budget]
     chosen = affordable[0] if affordable and budget > 0 else None
     stop_reason = "estimated_cost_exceeds_remaining_budget" if ranked and not affordable else "zero_budget" if budget <= 0 else "no_candidates" if not ranked else None
-    return {"format": "taskmint.research-decision/1", "selection_method": "deterministic_validation_ucb_information_per_cost",
+    return {"format": "taskmint.research-decision/1", "selection_method": f"deterministic_{variant}_family_fallback",
             "seed": seed, "remaining_budget_seconds": budget, "memory_digest": memory_digest,
             "chosen": chosen["params"] if chosen else None,
             "selected_key": chosen["key"] if chosen else None,
@@ -174,4 +204,35 @@ def choose_next(candidates, history, remaining_budget, seed=0, excluded_keys=())
             "rationale": ("Selected the highest validation-only utility among unseen or previously observed candidates; the information bonus rewards under-observed candidates." if chosen else "Stopped because budget is zero or no candidates remain."),
             "ranking": [{key: value for key, value in row.items() if key != "key"} for row in ranked],
             "alternatives": [row["params"] for row in ranked[1:]],
+            "family_evidence": {"lr": family_evidence},
+            "uncertainty_basis": "Observed standard deviation of validation gains for exact candidates or, when unseen, the matching learning-rate family; not calibrated prediction uncertainty.",
             "test_data_used": False, "stop_reason": stop_reason}
+
+
+def fallback_decision(trials, minimum_trials=3, consecutive_non_improvements=3):
+    """Stop the adaptive policy after a small, explicit streak of failed trials.
+
+    It returns a decision record only; callers retain the best validated model
+    already found and may continue with a separately predeclared baseline.
+    This is an operational guard, not a claim that the selector is inferior.
+    """
+    if not isinstance(trials, (list, tuple)):
+        raise ValueError("trials must be a sequence")
+    if type(minimum_trials) is not int or minimum_trials < 1 or type(consecutive_non_improvements) is not int or consecutive_non_improvements < 1:
+        raise ValueError("fallback thresholds must be positive integers")
+    gains = []
+    for row in trials:
+        gain = row.get("validation_gain") if isinstance(row, dict) else None
+        if not isinstance(gain, (int, float)) or not math.isfinite(gain):
+            raise ValueError("fallback history contains an invalid validation gain")
+        gains.append(float(gain))
+    streak = 0
+    for gain in reversed(gains):
+        if gain > 0:
+            break
+        streak += 1
+    fallback = len(gains) >= minimum_trials and streak >= consecutive_non_improvements
+    return {"fallback": fallback, "action": "stop_adaptive_selector_keep_best_validated_candidate" if fallback else "continue_or_budget_stop",
+            "reason": "consecutive_validation_non_improvements" if fallback else "insufficient_failure_streak",
+            "observed_trials": len(gains), "non_improvement_streak": streak,
+            "threshold": consecutive_non_improvements, "test_data_used": False}

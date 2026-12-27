@@ -186,7 +186,9 @@ def select(method, baseline, data, metric, config, memory, seed, emit):
     diag = diagnostic(data, baseline, metric)
     claims = hypotheses(data, diag)
     prior = similar_cases(memory, data.fingerprint, data.task, len(data.features), len(data.x), diag["pattern"], data.dataset)
-    if method not in ("taskmint_full", "taskmint_explore", "research_intelligence"):
+    intelligence_methods = ("research_intelligence", "research_intelligence_phase4", "ri_validation_only",
+                            "ri_validation_uncertainty", "ri_validation_cost", "ri_validation_exploration")
+    if method not in ("taskmint_full", "taskmint_explore", *intelligence_methods):
         prior = []
     candidates = [p for p in SEARCH if (data.task == "classification" or not p["calibration"])
                   and (method != "taskmint_no_targeting" or (p["weighting"] == "uniform" and p["selection"] == 1))]
@@ -221,11 +223,17 @@ def select(method, baseline, data, metric, config, memory, seed, emit):
                 break
             params = available[int(random.integers(0, len(available)))]
             reason = "Uniform random draw without replacement from the same admissible parameter set; seeded before test evaluation."
-        elif method == "research_intelligence":
-            from research.intelligence import choose_next
+        elif method in intelligence_methods:
             remaining = max(0., min(wall_deadline - monotonic(), cpu_deadline - process_time()))
-            decision = choose_next(candidates, [*prior, *trials], remaining,
-                                   seed + trial_number, excluded_keys=[json.dumps(p, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False) for p in candidates if key(p) in used])
+            excluded = [json.dumps(p, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False) for p in candidates if key(p) in used]
+            if method == "research_intelligence_phase4":
+                from research.intelligence_phase4 import choose_next
+                decision = choose_next(candidates, [*prior, *trials], remaining, seed + trial_number, excluded)
+            else:
+                from research.intelligence import choose_next
+                variant = {"ri_validation_only": "validation_only", "ri_validation_uncertainty": "validation_uncertainty",
+                           "ri_validation_cost": "validation_cost", "ri_validation_exploration": "validation_exploration"}.get(method, "full")
+                decision = choose_next(candidates, [*prior, *trials], remaining, seed + trial_number, excluded, variant=variant)
             if decision["chosen"] is None:
                 decision_audit.append(decision)
                 break
@@ -264,6 +272,12 @@ def select(method, baseline, data, metric, config, memory, seed, emit):
         emit({"type": "trial_completed", **row})
         if stats["validation_loss"] < best_loss:
             best, temperature, best_loss, chosen = candidate, fitted_temperature, stats["validation_loss"], dict(params)
+        if method in intelligence_methods and len(trials) >= 3:
+            from research.intelligence import fallback_decision
+            fallback = fallback_decision(trials)
+            if fallback["fallback"]:
+                decision_audit.append({"type": "fallback", **fallback})
+                break
     cost = {"wall_seconds": monotonic() - started, "cpu_seconds": process_time() - cpu_started,
             "gpu_seconds": sum(t.get("gpu_seconds", 0.) for t in trials), "training_runs": len(trials), "epochs": sum(t["epochs"] for t in trials),
             "samples_seen": sum(t["samples_seen"] for t in trials), "wall_cap_seconds": config["seconds"],

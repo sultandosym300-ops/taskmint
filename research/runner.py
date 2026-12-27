@@ -17,7 +17,8 @@ from research.engine import checkpoint, fingerprint, initial_model, predict, sel
 from research.evaluation import diagnose, interval, loss, paired_proof
 
 PRIMARY_METHODS = ("original", "finetune", "optuna", "random_search", "taskmint_cold", "taskmint_full", "taskmint_no_targeting", "research_intelligence")
-METHODS = (*PRIMARY_METHODS, "taskmint_explore")
+METHODS = (*PRIMARY_METHODS, "taskmint_explore", "research_intelligence_phase4", "ri_validation_only",
+           "ri_validation_uncertainty", "ri_validation_cost", "ri_validation_exploration")
 DEFAULT = {"datasets": list(DATASETS), "seeds": [17, 29, 43, 71, 101], "methods": list(PRIMARY_METHODS),
            "trials": 4, "epochs": 15, "seconds": 15., "hidden": 16, "metric": "auto", "memory_warmup": True}
 
