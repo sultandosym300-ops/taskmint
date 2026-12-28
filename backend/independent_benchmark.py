@@ -117,7 +117,7 @@ class IndependentBenchmarkController:
             inputs.chmod(0o755)
             # Controller owns the directory and shares only this one output
             # directory with the selection worker's dedicated group.
-            os.chown(outputs, os.geteuid(), 10002)
+            os.chown(outputs, -1, 10002)
             outputs.chmod(0o2770)
             holdout_versions = {}
             manifests = []
