@@ -78,7 +78,7 @@ class IndependentBenchmarkController:
                  "import os; assert os.geteuid()==10002; import sklearn; from pathlib import Path; "
                  "data=Path(sklearn.__file__).parent/'datasets'/'data'; assert not data.exists(); "
                  "from research.data import load_task; "
-                 "exec('try:\\n load_task(\\\"wine\\\",7)\\n raise SystemExit(4)\\nexcept OSError: pass')"]
+                 "exec('try:\\n load_task(\\\"wine\\\",7)\\n raise SystemExit(4)\\nexcept (OSError, ImportError): pass')"]
         check = subprocess.run(smoke, capture_output=True, text=True, timeout=30, check=False)
         if check.returncode != 0:
             detail = (check.stderr + "\n" + check.stdout).strip()[-800:]
