@@ -37,10 +37,10 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
     import pwd
     assert sys.platform.startswith("linux") and os.geteuid() == 0
     identities = {name: pwd.getpwnam(name) for name in ("taskmint-evaluator", "taskmint-controller", "taskmint-selection")}
-    assert identities["taskmint-evaluator"].pw_uid == 10003
-    assert identities["taskmint-selection"].pw_uid == 10002
-    assert identities["taskmint-evaluator"].pw_gid != identities["taskmint-selection"].pw_gid
-    print(f"OS identities evaluator={identities['taskmint-evaluator'].pw_uid}:{identities['taskmint-evaluator'].pw_gid} selection={identities['taskmint-selection'].pw_uid}:{identities['taskmint-selection'].pw_gid}")
+    evaluator_uid, evaluator_gid = identities["taskmint-evaluator"].pw_uid, identities["taskmint-evaluator"].pw_gid
+    selection_uid, selection_gid = identities["taskmint-selection"].pw_uid, identities["taskmint-selection"].pw_gid
+    assert evaluator_uid == 10003 and selection_uid == 10002 and evaluator_gid != selection_gid
+    print(f"OS identities evaluator={evaluator_uid}:{evaluator_gid} selection={selection_uid}:{selection_gid}")
     repo = Path(__file__).resolve().parents[2]
     tmp_path = Path(tempfile.mkdtemp(prefix="taskmint-evaluator-", dir="/tmp"))
     request.addfinalizer(lambda: shutil.rmtree(tmp_path, ignore_errors=True))
@@ -53,7 +53,7 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
     root = tmp_path / "protected"
     root.mkdir(mode=0o700)
     (root / "holdouts").mkdir(mode=0o700)
-    subprocess.run(["chown", "-R", "10003:10003", str(root)], check=True)
+    subprocess.run(["chown", "-R", f"{evaluator_uid}:{evaluator_gid}", str(root)], check=True)
     os.chmod(tmp_path, 0o755)
     env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(app_root), "TASKMINT_EVALUATOR_ROOT": str(root), "HOME": "/tmp"}
 
@@ -67,9 +67,11 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
     staged = as_user("taskmint-evaluator", [sys.executable, "-m", "evaluator.admin", "add-holdout", "--file", str(input_path)], env=env)
     info = json.loads(staged.stdout)
     protected_file = Path(info["path"])
-    assert root.stat().st_uid == 10003 and root.stat().st_mode & 0o777 == 0o700
-    assert (root / "holdouts").stat().st_uid == 10003 and (root / "holdouts").stat().st_mode & 0o777 == 0o700
-    assert protected_file.stat().st_uid == 10003 and protected_file.stat().st_mode & 0o777 == 0o600
+    assert root.stat().st_uid == evaluator_uid and root.stat().st_gid == evaluator_gid and root.stat().st_mode & 0o777 == 0o700
+    assert (root / "holdouts").stat().st_uid == evaluator_uid and (root / "holdouts").stat().st_gid == evaluator_gid
+    assert (root / "holdouts").stat().st_mode & 0o777 == 0o700
+    assert protected_file.stat().st_uid == evaluator_uid and protected_file.stat().st_gid == evaluator_gid
+    assert protected_file.stat().st_mode & 0o777 == 0o600
     print(f"Protected storage owner/mode root={root.stat().st_uid}:{root.stat().st_gid}/{root.stat().st_mode & 0o777:o} holdouts={(root / 'holdouts').stat().st_uid}:{(root / 'holdouts').stat().st_gid}/{(root / 'holdouts').stat().st_mode & 0o777:o} artifact={protected_file.stat().st_uid}:{protected_file.stat().st_gid}/{protected_file.stat().st_mode & 0o777:o}")
     selection_file = tmp_path / "permitted-selection.json"
     selection_file.write_text(json.dumps({"train_x": [[0.], [1.]], "train_y": [0., 1.],
@@ -153,10 +155,10 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
             saved_x, saved_meta = np.asarray(archive["x"]), str(archive["meta"].item())
         modified = tmp_path / "modified.npz"
         np.savez_compressed(modified, x=saved_x, y=changed_y, meta=np.asarray(saved_meta))
-        modified.chmod(0o600); os.chown(modified, 10003, 10003); os.replace(modified, protected_file)
+        modified.chmod(0o600); os.chown(modified, evaluator_uid, evaluator_gid); os.replace(modified, protected_file)
         assert controller_post(payload, "changed-split")["status_code"] == 503
         restored = tmp_path / "restored.npz"
-        restored.write_bytes(original_bytes); restored.chmod(0o600); os.chown(restored, 10003, 10003); os.replace(restored, protected_file)
+        restored.write_bytes(original_bytes); restored.chmod(0o600); os.chown(restored, evaluator_uid, evaluator_gid); os.replace(restored, protected_file)
 
         controller_request = tmp_path / "controller-request.json"
         controller_request.write_text(json.dumps(payload), encoding="utf-8")
