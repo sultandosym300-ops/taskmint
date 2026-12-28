@@ -281,7 +281,8 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request, monkeypatc
             "TASKMINT_EVALUATOR_URL": base,
             "TASKMINT_EVALUATOR_CONTROLLER_TOKEN": controller_token,
             "TASKMINT_SELECTION_IMAGE": os.environ.get("TASKMINT_SELECTION_IMAGE", "taskmint-selection:ci")}
-        dispatch_code = ("from backend.store import Store; from backend.benchmarks import Benchmarks; "
+        dispatch_code = ("import sys; sys.path.insert(0, " + repr(str(repo)) + "); "
+            "from backend.store import Store; from backend.benchmarks import Benchmarks; "
             "from workers.supervisor import Supervisor; s=Store(r'" + str(benchmark_path) + "', owner='benchmark-owner'); "
             "j=Benchmarks(s); job=j.claim(); assert job; Supervisor(s).execute_benchmark(job)")
         controller_run = as_user("taskmint-controller", [sys.executable, "-c", dispatch_code], env=controller_env)
