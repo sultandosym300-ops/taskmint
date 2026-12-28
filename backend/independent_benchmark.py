@@ -237,6 +237,8 @@ class IndependentBenchmarkController:
                 metric = row["metric"]
                 metrics = evaluation.get("metrics", {})
                 metric_value = metrics.get(metric)
+                if metric_value is None and metrics.get("metric") == metric:
+                    metric_value = metrics.get("value")
                 if not isinstance(metric_value, (int, float)):
                     raise RuntimeError("Evaluator omitted the preselected benchmark metric")
                 row.update({"evaluation_status": "EVALUATED", "test_loss": float(metric_value),
