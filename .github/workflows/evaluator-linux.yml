@@ -20,6 +20,8 @@ jobs:
           sudo useradd --system --uid 10003 --no-create-home --shell /usr/sbin/nologin taskmint-evaluator
           sudo useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin taskmint-controller
           sudo useradd --system --uid 10002 --no-create-home --shell /usr/sbin/nologin taskmint-selection
+      - name: Make checked-out application code readable to service identities
+        run: sudo chmod -R a+rX "$GITHUB_WORKSPACE"
       - name: Run real Linux UID boundary and evaluator IPC tests
         run: sudo env TASKMINT_LINUX_IDENTITY_TESTS=1 PYTHONPATH="$GITHUB_WORKSPACE" "$(which python)" -m pytest tests/evaluator_boundary/test_linux_process_boundary.py -s -vv
 
