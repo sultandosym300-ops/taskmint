@@ -76,13 +76,13 @@ class IndependentBenchmarkController:
                  "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--entrypoint", "python",
                  self.selection_image, "-c",
                  "import os; assert os.geteuid()==10002; import sklearn; from pathlib import Path; "
-                 "data=Path(sklearn.__file__).parent/'datasets'/'data'; assert not data.exists() or not any(data.iterdir()); "
+                 "data=Path(sklearn.__file__).parent/'datasets'/'data'; assert not data.exists(); "
                  "from research.data import load_task; "
                  "exec('try:\\n load_task(\\\"wine\\\",7)\\n raise SystemExit(4)\\nexcept OSError: pass')"]
-        check = subprocess.run(smoke, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               timeout=30, check=False)
+        check = subprocess.run(smoke, capture_output=True, text=True, timeout=30, check=False)
         if check.returncode != 0:
-            raise RuntimeError("Selection image failed UID or bundled-dataset isolation verification")
+            detail = (check.stderr + "\n" + check.stdout).strip()[-800:]
+            raise RuntimeError("Selection image failed UID or bundled-dataset isolation verification: " + detail)
 
     def _emit_worker_events(self, event_path, line_count):
         if not event_path.exists():

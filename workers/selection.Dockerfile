@@ -6,13 +6,12 @@ COPY workers/selection-requirements.txt /tmp/selection-requirements.txt
 RUN pip install --no-cache-dir -r /tmp/selection-requirements.txt \
  && python - <<'PY'
 from pathlib import Path
+import shutil
 import sklearn
 data = Path(sklearn.__file__).parent / "datasets" / "data"
 if not data.is_dir():
     raise SystemExit("scikit-learn dataset resource path not found")
-for path in data.iterdir():
-    if path.is_file():
-        path.unlink()
+shutil.rmtree(data)
 PY
 RUN useradd --system --uid 10002 --home-dir /nonexistent --shell /usr/sbin/nologin taskmint-selection
 COPY research /srv/taskmint/research
