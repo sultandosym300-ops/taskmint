@@ -27,7 +27,7 @@ jobs:
       - name: Make checked-out application code readable to service identities
         run: sudo chmod -R a+rX "$GITHUB_WORKSPACE"
       - name: Run real Linux UID boundary, secure dispatch and evaluator integration tests
-        run: sudo env TASKMINT_LINUX_IDENTITY_TESTS=1 TASKMINT_SELECTION_IMAGE=taskmint-selection:ci PYTHONPATH="$GITHUB_WORKSPACE" "$(which python)" -m pytest tests/evaluator_boundary/test_linux_process_boundary.py -s -vv
+        run: sudo env TASKMINT_LINUX_IDENTITY_TESTS=1 TASKMINT_SELECTION_IMAGE=taskmint-selection:ci PYTHONPATH="$GITHUB_WORKSPACE" "$(which python)" -m pytest tests/evaluator_boundary/test_linux_process_boundary.py tests/test_evaluator_crash_recovery.py -s -vv
 
   full-python-suite:
     runs-on: ubuntu-latest
