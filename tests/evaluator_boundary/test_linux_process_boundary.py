@@ -22,8 +22,14 @@ pytestmark = pytest.mark.skipif(os.environ.get("TASKMINT_LINUX_IDENTITY_TESTS") 
 
 
 def as_user(user, args, *, env=None, check=True):
-    return subprocess.run(["runuser", "-u", user, "--", *args], text=True,
-                          capture_output=True, env=env, check=check)
+    command = ["runuser", "-u", user, "--"]
+    if env is not None:
+        command += ["env", *[f"{key}={value}" for key, value in env.items()]]
+    command += list(args)
+    result = subprocess.run(command, text=True, capture_output=True, check=False)
+    if check and result.returncode:
+        raise AssertionError(f"Process under {user} failed ({result.returncode}): {result.stderr}\n{result.stdout}")
+    return result
 
 
 def test_real_linux_identity_boundary_and_one_use_evaluation(request):
