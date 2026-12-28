@@ -96,6 +96,12 @@ def _readonly_database(path):
     return db
 
 
+def _get_evaluation_status(base, attempt_id, token):
+    headers = {"Authorization": "Bearer " + token}
+    with urlopen(Request(base + "/v1/evaluations/status/" + attempt_id, headers=headers), timeout=10) as response:
+        return json.loads(response.read())
+
+
 def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_once(monkeypatch, request):
     if (os.name != "posix" or os.geteuid() != 0 or
             os.environ.get("TASKMINT_LINUX_IDENTITY_TESTS") != "1"):
@@ -173,11 +179,9 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
         with pytest.raises(Exception):
             pending.result(timeout=10)
 
-    with _readonly_database(service.DB) as db:
-        assert db.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0] == 0
-
     restarted = _start_evaluator(root, port)
     try:
+        assert _get_evaluation_status(base, "attempt", grant["authorization_token"]) == {"status": "NOT_STARTED"}
         status, sealed = _post_evaluation(base, request)
         assert status == 200 and sealed["status"] == "SEALED"
         assert sealed["replayed"] is False
