@@ -147,6 +147,8 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
         while not pause_flag.exists() and time.monotonic() < deadline:
             if crashed.poll() is not None:
                 raise AssertionError("Evaluator exited before the injected crash point")
+            if pending.done():
+                pending.result()
             time.sleep(.05)
         assert pause_flag.exists(), "Evaluator never entered the in-flight prediction"
         crashed.kill()
