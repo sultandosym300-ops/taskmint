@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import shutil
 import socket
 import sqlite3
@@ -41,9 +42,20 @@ def _wait_healthy(base, process):
                     return
         except OSError:
             time.sleep(.05)
-    process.terminate()
+    _kill_process_tree(process)
     error = process.communicate(timeout=5)[1]
     raise AssertionError(f"Evaluator did not become healthy: {error}")
+
+
+def _kill_process_tree(process):
+    if os.name == "posix" and process.poll() is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    elif process.poll() is None:
+        process.kill()
+    process.wait(timeout=5)
 
 
 def _start_evaluator(root, port, pause_flag=None):
@@ -74,7 +86,8 @@ def _start_evaluator(root, port, pause_flag=None):
     else:
         command = ["env", *run_env, *command]
     process = subprocess.Popen(command, cwd=str(root), stdout=subprocess.DEVNULL,
-                               stderr=subprocess.PIPE, text=True)
+                               stderr=subprocess.PIPE, text=True,
+                               start_new_session=(os.name == "posix"))
     _wait_healthy(f"http://127.0.0.1:{port}", process)
     return process
 
@@ -169,13 +182,12 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
                 try:
                     pending.result()
                 except Exception as exc:
-                    crashed.terminate()
+                    _kill_process_tree(crashed)
                     _, process_error = crashed.communicate(timeout=5)
                     raise AssertionError(f"Evaluation request failed before crash injection: {exc}\n{process_error}") from exc
             time.sleep(.05)
         assert pause_flag.exists(), "Evaluator never entered the in-flight prediction"
-        crashed.kill()
-        crashed.wait(timeout=5)
+        _kill_process_tree(crashed)
         with pytest.raises(Exception):
             pending.result(timeout=10)
 
@@ -185,7 +197,7 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
         try:
             status, sealed = _post_evaluation(base, request)
         except Exception as exc:
-            restarted.terminate()
+            _kill_process_tree(restarted)
             _, process_error = restarted.communicate(timeout=5)
             raise AssertionError(f"Retry failed after evaluator restart: {exc}\n{process_error}") from exc
         assert status == 200 and sealed["status"] == "SEALED"
@@ -201,5 +213,4 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
             assert row["result_sha256"] == sealed["result_sha256"]
             assert db.execute("SELECT COUNT(*) FROM audit WHERE event='EVALUATION_SEALED'").fetchone()[0] == 1
     finally:
-        restarted.terminate()
-        restarted.wait(timeout=5)
+        _kill_process_tree(restarted)
