@@ -49,6 +49,9 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request, monkeypatc
     app_root = tmp_path / "application"
     app_root.mkdir(mode=0o755)
     shutil.copytree(repo / "evaluator", app_root / "evaluator")
+    shutil.copytree(repo / "backend", app_root / "backend")
+    shutil.copytree(repo / "research", app_root / "research")
+    shutil.copytree(repo / "workers", app_root / "workers")
     shutil.copytree(repo / "tests" / "evaluator_boundary", app_root / "evaluator_boundary")
     app_root.chmod(0o755)
     root = tmp_path / "protected"
@@ -277,11 +280,11 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request, monkeypatc
             "seconds": 1., "hidden": 8, "metric": "auto", "memory_warmup": False})
         benchmark_path = tmp_path / "benchmark.sqlite3"
         subprocess.run(["chown", "10001:10001", str(benchmark_path)], check=True)
-        controller_env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(repo),
+        controller_env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(app_root),
             "TASKMINT_EVALUATOR_URL": base,
             "TASKMINT_EVALUATOR_CONTROLLER_TOKEN": controller_token,
             "TASKMINT_SELECTION_IMAGE": os.environ.get("TASKMINT_SELECTION_IMAGE", "taskmint-selection:ci")}
-        dispatch_code = ("import sys; sys.path.insert(0, " + repr(str(repo)) + "); "
+        dispatch_code = ("import sys; sys.path.insert(0, " + repr(str(app_root)) + "); "
             "from backend.store import Store; from backend.benchmarks import Benchmarks; "
             "from workers.supervisor import Supervisor; s=Store(r'" + str(benchmark_path) + "', owner='benchmark-owner'); "
             "j=Benchmarks(s); job=j.claim(); assert job; Supervisor(s).execute_benchmark(job)")
