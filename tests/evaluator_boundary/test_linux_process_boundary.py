@@ -26,7 +26,8 @@ def as_user(user, args, *, env=None, check=True):
     if env is not None:
         command += ["env", *[f"{key}={value}" for key, value in env.items()]]
     command += list(args)
-    result = subprocess.run(command, text=True, capture_output=True, check=False)
+    result = subprocess.run(command, text=True, capture_output=True, check=False,
+                            cwd=env.get("PYTHONPATH") if env else None)
     if check and result.returncode:
         raise AssertionError(f"Process under {user} failed ({result.returncode}): {result.stderr}\n{result.stdout}")
     return result
