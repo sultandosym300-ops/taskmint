@@ -14,6 +14,8 @@ export default function ResearchSessions() {
   const [rows, setRows] = useState<Session[]>([]);
   const [selected, setSelected] = useState("");
   const [goal, setGoal] = useState("");
+  const [mode, setMode] = useState<"ASSISTED" | "SUPERVISED_AUTONOMY" | "BOUNDED_AUTONOMY">("ASSISTED");
+  const [budget, setBudget] = useState({ max_experiments: 8, max_trials: 32, cpu_seconds: 600, wall_seconds: 900, memory_bytes: 2_000_000_000, max_concurrent_jobs: 1 });
   const [gaps, setGaps] = useState<Gap[]>([]);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [hypotheses, setHypotheses] = useState<Hypothesis[]>([]);
@@ -43,7 +45,7 @@ export default function ResearchSessions() {
     if (!goal.trim() || busy) return;
     setBusy(true); setError("");
     try {
-      const row = await post<Session>("/research/sessions", { goal: goal.trim(), mode: "ASSISTED" });
+      const row = await post<Session>("/research/sessions", { goal: goal.trim(), mode, budget });
       setGoal(""); setSelected(row.id); await refresh();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
@@ -68,17 +70,27 @@ export default function ResearchSessions() {
     <div className="panel-title"><div><p className="eyebrow">PHASE 5 · RESEARCH SESSIONS</p><h2>Evidence guided research</h2></div></div>
     <p>Create an auditable research session, inspect deterministic evidence gaps, and review its recorded state. Experiment dispatch stays gated until isolated holdout evaluation is available.</p>
     <label className="field"><span>Research goal</span><textarea value={goal} onChange={(event) => setGoal(event.target.value)} maxLength={2000} placeholder="State the question and the comparison you want to study" /></label>
-    <div className="actions"><button className="button primary" disabled={!goal.trim() || busy} onClick={() => void create()}>{busy ? "Creating…" : "Create assisted session"}</button></div>
+    <div className="research-session-grid">
+      <label className="field"><span>Autonomy mode</span><select value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}><option value="ASSISTED">Assisted · decisions require operator action</option><option value="SUPERVISED_AUTONOMY">Supervised autonomy · operator review required</option><option value="BOUNDED_AUTONOMY">Bounded autonomy · configured limits apply</option></select></label>
+      <label className="field"><span>Maximum experiments</span><input aria-label="Maximum experiments" type="number" min="1" max="100" value={budget.max_experiments} onChange={(event) => setBudget({ ...budget, max_experiments: Number(event.target.value) })} /></label>
+      <label className="field"><span>Maximum trials</span><input aria-label="Maximum trials" type="number" min="1" max="1200" value={budget.max_trials} onChange={(event) => setBudget({ ...budget, max_trials: Number(event.target.value) })} /></label>
+      <label className="field"><span>CPU seconds</span><input aria-label="CPU seconds" type="number" min="1" step="any" value={budget.cpu_seconds} onChange={(event) => setBudget({ ...budget, cpu_seconds: Number(event.target.value) })} /></label>
+      <label className="field"><span>Wall seconds</span><input aria-label="Wall seconds" type="number" min="1" step="any" value={budget.wall_seconds} onChange={(event) => setBudget({ ...budget, wall_seconds: Number(event.target.value) })} /></label>
+      <label className="field"><span>Memory bytes</span><input aria-label="Memory bytes" type="number" min="1" value={budget.memory_bytes} onChange={(event) => setBudget({ ...budget, memory_bytes: Number(event.target.value) })} /></label>
+      <label className="field"><span>Concurrent jobs</span><input aria-label="Concurrent jobs" type="number" min="1" max="4" value={budget.max_concurrent_jobs} onChange={(event) => setBudget({ ...budget, max_concurrent_jobs: Number(event.target.value) })} /></label>
+    </div>
+    <div className="actions"><button className="button primary" disabled={!goal.trim() || busy} onClick={() => void create()}>{busy ? "Creating…" : "Create research session"}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     {rows.length ? <label className="field"><span>Session</span><select value={selected} onChange={(event) => setSelected(event.target.value)}>{rows.map((row) => <option key={row.id} value={row.id}>{row.goal} · {row.state}</option>)}</select></label> : <Empty>No research sessions</Empty>}
     {selected && <><div className="panel-title"><h3>Detected evidence gaps</h3><Status>{rows.find((row) => row.id === selected)?.state ?? "loading"}</Status></div>
+      <p className="research-session-summary">Mode: {rows.find((row) => row.id === selected)?.mode} · Budget: <code>{JSON.stringify(rows.find((row) => row.id === selected)?.budget_limit)}</code></p>
       {gaps.length ? <ul className="evidence-list">{gaps.map((gap, index) => <li key={`${gap.kind}-${index}`}><strong>{gap.kind.replaceAll("_", " ")}</strong><span>{gap.missing ?? (gap.required !== undefined ? `${gap.observed ?? 0} of ${gap.required} independent observations` : "Linked records: " + gap.record_ids.join(", "))}</span></li>)}</ul> : <p>No evidence gaps detected in the saved session records.</p>}
     </>}
     {selected && <div className="stack" aria-label="Hypothesis registry">
       <h3>Hypothesis versions</h3>
       {hypotheses.map((hypothesis) => <article className="evidence-list" key={hypothesis.id}><strong>v{hypothesis.version} · {hypothesis.status}</strong><span>{hypothesis.payload.assertion}</span><small>{hypothesis.payload.independent_variable} → {hypothesis.payload.dependent_variable}; control: {hypothesis.payload.control}</small></article>)}
       <label className="field"><span>Falsifiable assertion</span><textarea value={assertion} onChange={(event) => setAssertion(event.target.value)} maxLength={2000} /></label>
-      <div className="grid two">
+      <div className="research-session-grid">
         <label className="field"><span>Independent variable</span><input value={independent} onChange={(event) => setIndependent(event.target.value)} maxLength={500} /></label>
         <label className="field"><span>Dependent metric</span><input value={dependent} onChange={(event) => setDependent(event.target.value)} maxLength={500} /></label>
         <label className="field"><span>Control</span><input value={control} onChange={(event) => setControl(event.target.value)} maxLength={500} /></label>

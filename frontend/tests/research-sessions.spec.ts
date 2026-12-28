@@ -6,7 +6,16 @@ test("research session shows a persisted planner decision without claiming dispa
   await page.goto("/studio/#research-sessions");
   await expect(page.getByRole("heading", { name: "Evidence guided research" })).toBeVisible();
   await page.getByLabel("Research goal").fill("Compare two optimizer methods using a frozen validation protocol");
-  await page.getByRole("button", { name: "Create assisted session" }).click();
+  await page.getByLabel("Autonomy mode").selectOption("BOUNDED_AUTONOMY");
+  await page.getByLabel("Maximum experiments").fill("3");
+  await page.getByLabel("Maximum trials").fill("15");
+  await page.getByLabel("CPU seconds").fill("180");
+  await page.getByLabel("Wall seconds").fill("240");
+  await page.getByLabel("Memory bytes").fill("1000000000");
+  await page.getByLabel("Concurrent jobs").fill("2");
+  await page.getByRole("button", { name: "Create research session" }).click();
+  await expect(page.getByText(/Mode: BOUNDED_AUTONOMY/)).toBeVisible();
+  await expect(page.getByText(/"max_experiments":3/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Planner’s next action" })).toBeVisible();
   await expect(page.getByText("DEFINE_HYPOTHESIS", { exact: true })).toBeVisible();
   await page.getByLabel("Falsifiable assertion").fill("Optuna lowers log loss by at least 0.02 compared with the fixed baseline");
