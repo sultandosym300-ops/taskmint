@@ -6,6 +6,7 @@ import { Empty, Status } from "./panels";
 
 type Session = { id: string; goal: string; state: string; mode: string; budget_limit: Record<string, number>; created: string };
 type Gap = { kind: string; record_ids: string[]; missing?: string; observed?: number; required?: number };
+type SessionEvent = { seq: number; at: string; from_state: string | null; to_state: string | null; actor: string; payload: Record<string, unknown> };
 type PlanAction = { kind: string; title: string; score: number; eligible: boolean; reason: string; requires_approval: boolean; evidence_ids: string[] };
 type Plan = { decision_id: string; selected_action: PlanAction | null; candidates: PlanAction[]; execution_dispatched: boolean; reason: string };
 type Hypothesis = { id: string; version: number; status: string; payload: { assertion: string; independent_variable: string; dependent_variable: string; control: string; expected_direction: string; practical_effect_threshold: number } };
@@ -19,6 +20,7 @@ export default function ResearchSessions() {
   const [gaps, setGaps] = useState<Gap[]>([]);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [hypotheses, setHypotheses] = useState<Hypothesis[]>([]);
+  const [events, setEvents] = useState<SessionEvent[]>([]);
   const [assertion, setAssertion] = useState("");
   const [independent, setIndependent] = useState("");
   const [dependent, setDependent] = useState("");
@@ -34,12 +36,13 @@ export default function ResearchSessions() {
   }
   useEffect(() => { void refresh().catch((e: Error) => setError(e.message)); }, []);
   useEffect(() => {
-    if (!selected) { setGaps([]); setPlan(null); setHypotheses([]); return; }
+    if (!selected) { setGaps([]); setPlan(null); setHypotheses([]); setEvents([]); return; }
     void Promise.all([
       request<{ gaps: Gap[] }>(`/research/sessions/${selected}/gaps`),
       request<Plan>(`/research/sessions/${selected}/plan`),
       request<Hypothesis[]>(`/research/sessions/${selected}/hypotheses`),
-    ]).then(([value, decision, savedHypotheses]) => { setGaps(value.gaps); setPlan(decision); setHypotheses(savedHypotheses); }).catch((e: Error) => setError(e.message));
+      request<{ events: SessionEvent[] }>(`/research/sessions/${selected}`),
+    ]).then(([value, decision, savedHypotheses, detail]) => { setGaps(value.gaps); setPlan(decision); setHypotheses(savedHypotheses); setEvents(detail.events); }).catch((e: Error) => setError(e.message));
   }, [selected]);
   async function create() {
     if (!goal.trim() || busy) return;
@@ -84,6 +87,7 @@ export default function ResearchSessions() {
     {rows.length ? <label className="field"><span>Session</span><select value={selected} onChange={(event) => setSelected(event.target.value)}>{rows.map((row) => <option key={row.id} value={row.id}>{row.goal} · {row.state}</option>)}</select></label> : <Empty>No research sessions</Empty>}
     {selected && <><div className="panel-title"><h3>Detected evidence gaps</h3><Status>{rows.find((row) => row.id === selected)?.state ?? "loading"}</Status></div>
       <p className="research-session-summary">Mode: {rows.find((row) => row.id === selected)?.mode} · Budget: <code>{JSON.stringify(rows.find((row) => row.id === selected)?.budget_limit)}</code></p>
+      <div className="stack" role="region" aria-label="Session history"><h3>Session history</h3>{events.length ? <ol className="evidence-list">{events.map((event) => <li key={event.seq}><strong>{event.to_state ?? "RECORD"}</strong><span>{event.from_state ? `${event.from_state} → ${event.to_state}` : "Session created"} · {event.actor}</span><small>{new Date(event.at).toLocaleString()}</small></li>)}</ol> : <p>Loading saved session events…</p>}</div>
       {gaps.length ? <ul className="evidence-list">{gaps.map((gap, index) => <li key={`${gap.kind}-${index}`}><strong>{gap.kind.replaceAll("_", " ")}</strong><span>{gap.missing ?? (gap.required !== undefined ? `${gap.observed ?? 0} of ${gap.required} independent observations` : "Linked records: " + gap.record_ids.join(", "))}</span></li>)}</ul> : <p>No evidence gaps detected in the saved session records.</p>}
     </>}
     {selected && <div className="stack" aria-label="Hypothesis registry">

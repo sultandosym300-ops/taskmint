@@ -16,6 +16,7 @@ test("research session shows a persisted planner decision without claiming dispa
   await page.getByRole("button", { name: "Create research session" }).click();
   await expect(page.getByText(/Mode: BOUNDED_AUTONOMY/)).toBeVisible();
   await expect(page.getByText(/"max_experiments":3/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Session history" }).getByText("CREATED", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Planner’s next action" })).toBeVisible();
   await expect(page.getByText("DEFINE_HYPOTHESIS", { exact: true })).toBeVisible();
   await page.getByLabel("Falsifiable assertion").fill("Optuna lowers log loss by at least 0.02 compared with the fixed baseline");
