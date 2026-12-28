@@ -48,6 +48,7 @@ def _start_evaluator(root, port, pause_flag=None):
     repo = str(Path(__file__).resolve().parents[1])
     runner = (
         "import os, sys, time\n"
+        "os.chdir(os.environ['TASKMINT_TEST_REPO'])\n"
         "sys.path.insert(0, os.getcwd())\n"
         "import evaluator.service as service\n"
         "flag = os.environ.get('TASKMINT_TEST_PAUSE_FLAG')\n"
@@ -64,7 +65,8 @@ def _start_evaluator(root, port, pause_flag=None):
         "import uvicorn\n"
         "uvicorn.run(service.app, host='127.0.0.1', port=int(sys.argv[1]), log_level='error')\n")
     command = [sys.executable, "-c", runner, str(port)]
-    run_env = ["TASKMINT_EVALUATOR_ROOT=" + str(root), "PYTHONPATH=" + repo]
+    run_env = ["TASKMINT_EVALUATOR_ROOT=" + str(root), "TASKMINT_TEST_REPO=" + repo,
+               "PYTHONPATH=" + repo]
     if pause_flag:
         run_env.append("TASKMINT_TEST_PAUSE_FLAG=" + str(pause_flag))
     if os.name == "posix" and os.environ.get("TASKMINT_LINUX_IDENTITY_TESTS") == "1":
