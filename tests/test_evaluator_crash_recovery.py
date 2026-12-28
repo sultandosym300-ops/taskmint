@@ -48,7 +48,7 @@ def _start_evaluator(root, port, extra_pythonpath=None, pause_flag=None):
     repo = str(Path(__file__).resolve().parents[1])
     runner = extra_pythonpath / "run_evaluator.py"
     command = [sys.executable, str(runner), str(port)]
-    run_env = ["TASKMINT_EVALUATOR_ROOT=" + str(root), "TASKMINT_TEST_REPO=" + repo]
+    run_env = ["TASKMINT_EVALUATOR_ROOT=" + str(root), "PYTHONPATH=" + repo]
     if pause_flag:
         run_env.append("TASKMINT_TEST_PAUSE_FLAG=" + str(pause_flag))
     if os.name == "posix" and os.environ.get("TASKMINT_LINUX_IDENTITY_TESTS") == "1":
@@ -120,10 +120,11 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
     hook_dir = root / "startup-hook"
     hook_dir.mkdir()
     os.chmod(hook_dir, 0o755)
+    repo_path = str(Path(__file__).resolve().parents[1])
     (hook_dir / "run_evaluator.py").write_text(
         "import os, sys, time\n"
         "from pathlib import Path\n"
-        "sys.path.insert(0, os.environ['TASKMINT_TEST_REPO'])\n"
+        f"sys.path.insert(0, {repo_path!r})\n"
         "import evaluator.service as service\n"
         "flag = os.environ.get('TASKMINT_TEST_PAUSE_FLAG')\n"
         "if flag:\n"
