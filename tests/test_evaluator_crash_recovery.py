@@ -113,12 +113,9 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
                      "dataset_sha256": "d" * 64, "split_sha256": split_sha,
                      "artifact_sha256": service.digest(artifact), "purpose": "confirmatory",
                      "ttl_seconds": 300}
-    from fastapi.testclient import TestClient
-    grant_response = TestClient(service.app).post(
-        "/v1/admin/grants", json=grant_request,
-        headers={"Authorization": "Bearer " + controller_token})
-    assert grant_response.status_code == 201
-    grant = grant_response.json()
+    grant = service.create_controller_grant(
+        service.ControllerGrantRequest.model_validate(grant_request),
+        authorization="Bearer " + controller_token)
     request = {key: grant_request[key] for key in
                ("session_id", "owner_id", "experiment_id", "attempt_id", "protocol_sha256",
                 "dataset_id", "dataset_sha256", "split_sha256", "artifact_sha256", "purpose")}
