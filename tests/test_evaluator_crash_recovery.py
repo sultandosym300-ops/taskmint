@@ -45,11 +45,10 @@ def _wait_healthy(base, process):
 
 
 def _start_evaluator(root, port, pause_flag=None):
-    repo = str(Path(__file__).resolve().parents[1])
     runner = (
         "import os, sys, time\n"
-        "os.chdir(os.environ['TASKMINT_TEST_REPO'])\n"
-        "sys.path.insert(0, os.getcwd())\n"
+        "from pathlib import Path\n"
+        "sys.path.insert(0, str(Path(os.environ['TASKMINT_EVALUATOR_ROOT']) / 'app'))\n"
         "import evaluator.service as service\n"
         "flag = os.environ.get('TASKMINT_TEST_PAUSE_FLAG')\n"
         "if flag:\n"
@@ -65,15 +64,14 @@ def _start_evaluator(root, port, pause_flag=None):
         "import uvicorn\n"
         "uvicorn.run(service.app, host='127.0.0.1', port=int(sys.argv[1]), log_level='error')\n")
     command = [sys.executable, "-c", runner, str(port)]
-    run_env = ["TASKMINT_EVALUATOR_ROOT=" + str(root), "TASKMINT_TEST_REPO=" + repo,
-               "PYTHONPATH=" + repo]
+    run_env = ["TASKMINT_EVALUATOR_ROOT=" + str(root), "PYTHONPATH=" + str(root / "app")]
     if pause_flag:
         run_env.append("TASKMINT_TEST_PAUSE_FLAG=" + str(pause_flag))
     if os.name == "posix" and os.environ.get("TASKMINT_LINUX_IDENTITY_TESTS") == "1":
         command = ["runuser", "-u", "taskmint-evaluator", "--", "env", *run_env, *command]
     else:
         command = ["env", *run_env, *command]
-    process = subprocess.Popen(command, cwd=repo, stdout=subprocess.DEVNULL,
+    process = subprocess.Popen(command, cwd=str(root), stdout=subprocess.DEVNULL,
                                stderr=subprocess.PIPE, text=True)
     _wait_healthy(f"http://127.0.0.1:{port}", process)
     return process
@@ -105,6 +103,10 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
     controller_token = "controller-secret-" + "x" * 40
     monkeypatch.setenv("TASKMINT_EVALUATOR_CONTROLLER_TOKEN", controller_token)
     service.initialize()
+    app_root = root / "app"
+    app_root.mkdir(mode=0o755)
+    source_evaluator = Path(__file__).resolve().parents[1] / "evaluator"
+    shutil.copytree(source_evaluator, app_root / "evaluator")
 
     meta = {"dataset_id": "crash-fixture", "dataset_sha256": "d" * 64,
             "task": "regression", "classes": 0, "target_mean": 0., "target_scale": 1.}
@@ -131,6 +133,7 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
     request.update({"artifact": artifact, "expires_at": grant["expires_at"],
                     "authorization_token": grant["authorization_token"]})
     os.chown(root, evaluator_identity.pw_uid, evaluator_identity.pw_gid)
+    os.chown(app_root, evaluator_identity.pw_uid, evaluator_identity.pw_gid)
     os.chown(service.DATA, evaluator_identity.pw_uid, evaluator_identity.pw_gid)
     os.chown(service.DB, evaluator_identity.pw_uid, evaluator_identity.pw_gid)
 
