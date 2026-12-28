@@ -45,25 +45,16 @@ def _wait_healthy(base, process):
 
 
 def _start_evaluator(root, port, extra_pythonpath=None, pause_flag=None):
-    env = dict(os.environ)
-    env["TASKMINT_EVALUATOR_ROOT"] = str(root)
     repo = str(Path(__file__).resolve().parents[1])
-    paths = [str(extra_pythonpath)] if extra_pythonpath else []
-    paths.append(repo)
-    env["PYTHONPATH"] = os.pathsep.join(paths)
+    runner = extra_pythonpath / "run_evaluator.py"
+    command = [sys.executable, str(runner), str(port)]
+    run_env = ["TASKMINT_EVALUATOR_ROOT=" + str(root), "TASKMINT_TEST_REPO=" + repo]
     if pause_flag:
-        env["TASKMINT_TEST_PAUSE_FLAG"] = str(pause_flag)
-    else:
-        env.pop("TASKMINT_TEST_PAUSE_FLAG", None)
-    command = [sys.executable, "-m", "uvicorn", "evaluator.service:app", "--host", "127.0.0.1", "--port", str(port)]
+        run_env.append("TASKMINT_TEST_PAUSE_FLAG=" + str(pause_flag))
     if os.name == "posix" and os.environ.get("TASKMINT_LINUX_IDENTITY_TESTS") == "1":
-        run_env = ["TASKMINT_EVALUATOR_ROOT=" + str(root), "PYTHONPATH=" + env["PYTHONPATH"]]
-        if pause_flag:
-            run_env.append("TASKMINT_TEST_PAUSE_FLAG=" + str(pause_flag))
         command = ["runuser", "-u", "taskmint-evaluator", "--", "env", *run_env, *command]
     else:
-        command = ["env", *[f"{key}={value}" for key, value in env.items() if key in
-                    {"TASKMINT_EVALUATOR_ROOT", "PYTHONPATH", "TASKMINT_TEST_PAUSE_FLAG"}], *command]
+        command = ["env", *run_env, *command]
     process = subprocess.Popen(command, cwd=repo, stdout=subprocess.DEVNULL,
                                stderr=subprocess.PIPE, text=True)
     _wait_healthy(f"http://127.0.0.1:{port}", process)
@@ -129,22 +120,25 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
     hook_dir = root / "startup-hook"
     hook_dir.mkdir()
     os.chmod(hook_dir, 0o755)
-    (hook_dir / "sitecustomize.py").write_text(
-        "import os, time\n"
+    (hook_dir / "run_evaluator.py").write_text(
+        "import os, sys, time\n"
         "from pathlib import Path\n"
+        "sys.path.insert(0, os.environ['TASKMINT_TEST_REPO'])\n"
         "import evaluator.service as service\n"
-        "original = service._predict\n"
         "flag = os.environ.get('TASKMINT_TEST_PAUSE_FLAG')\n"
         "if flag:\n"
+        "    original = service._predict\n"
         "    def pause_once(*args):\n"
         "        marker = Path(flag)\n"
         "        if not marker.exists():\n"
         "            marker.write_text('inside evaluation transaction')\n"
         "            time.sleep(120)\n"
         "        return original(*args)\n"
-        "    service._predict = pause_once\n",
+        "    service._predict = pause_once\n"
+        "import uvicorn\n"
+        "uvicorn.run(service.app, host='127.0.0.1', port=int(sys.argv[1]), log_level='error')\n",
         encoding="utf-8")
-    os.chmod(hook_dir / "sitecustomize.py", 0o644)
+    os.chmod(hook_dir / "run_evaluator.py", 0o644)
 
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
@@ -165,7 +159,7 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
     with service.connect() as db:
         assert db.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0] == 0
 
-    restarted = _start_evaluator(root, port)
+    restarted = _start_evaluator(root, port, hook_dir)
     try:
         status, sealed = _post_evaluation(base, request)
         assert status == 200 and sealed["status"] == "SEALED"
