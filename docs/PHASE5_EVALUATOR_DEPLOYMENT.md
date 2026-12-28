@@ -27,7 +27,7 @@ The Linux option is chosen because the evaluator and real UID-level denial check
 
 The protected `.npz` format contains `x`, `y`, and a JSON `meta` scalar with `dataset_id`, `dataset_sha256`, `task`, `classes`, `target_mean`, and `target_scale`. The evaluator computes the split identity on receipt, atomically publishes the file without overwrite, then verifies the stored bytes. The dataset digest is checked against the separately authorized request and included in split identity. Both controller endpoints run inside the evaluator service under UID 10003; the selection identity must not be in that UID's group or have host root access.
 
-The API accepts one explicitly shaped MLP checkpoint format (`taskmint.benchmark-mlp/1`). It verifies exact authorization scope, artifact digest, dataset/split digest, model dimensions, numeric finiteness, request expiry, cancellation state, and one-use status. Results contain only task and aggregate metrics. A duplicate `POST` is rejected; a separate scoped status read returns a hash-verified sealed result without reopening holdout data.
+The API accepts one explicitly shaped MLP checkpoint format (`taskmint.benchmark-mlp/1`). It verifies exact authorization scope, artifact digest, dataset/split digest, model dimensions, numeric finiteness, request expiry, cancellation state, and one-use status. Results contain only task and aggregate metrics. An identical retry after sealing returns the hash-verified stored result with `replayed=true`; it does not reopen holdout data or execute prediction again. A conflicting request for a consumed capability is rejected. A separate scoped status read also returns the hash-verified sealed result.
 
 ## CI security gate
 

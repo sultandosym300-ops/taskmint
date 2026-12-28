@@ -342,8 +342,6 @@ def evaluate(request: EvaluationRequest, authorization: str = Header(default="")
     body = request.model_dump(exclude={"authorization_token"})
     token_hash = digest(request.authorization_token.encode())
     request_hash = digest(body)
-    if request.expires_at < int(time.time()):
-        raise HTTPException(403, "Evaluation authorization expired")
     if digest(request.artifact) != request.artifact_sha256:
         raise HTTPException(422, "Candidate artifact digest mismatch")
     with connect() as db:
@@ -359,11 +357,25 @@ def evaluate(request: EvaluationRequest, authorization: str = Header(default="")
             raise HTTPException(403, "Evaluation authorization scope mismatch")
         if request.artifact_sha256 != grant["artifact_sha256"]:
             raise HTTPException(403, "Candidate artifact is outside the authorized evaluation")
-        if request.expires_at != grant["expires_at"] or grant["expires_at"] < int(time.time()) or grant["cancelled"]:
-            raise HTTPException(403, "Evaluation authorization expired or cancelled")
-        existing = db.execute("SELECT state FROM evaluations WHERE token_sha256=?", (token_hash,)).fetchone()
+        existing = db.execute("SELECT * FROM evaluations WHERE token_sha256=?", (token_hash,)).fetchone()
         if existing:
+            # A retry after a lost HTTP response must return the immutable sealed
+            # aggregate without reopening protected data. A changed request or
+            # an incomplete/failed evaluation is never treated as a replay.
+            if existing["state"] == "SEALED" and hmac.compare_digest(existing["request_sha256"], request_hash):
+                encoded = existing["result_json"]
+                if (not encoded or not existing["result_sha256"] or
+                        not hmac.compare_digest(digest(encoded.encode()), existing["result_sha256"])):
+                    raise HTTPException(503, "Sealed evaluation integrity verification failed")
+                result = json.loads(encoded)
+                return {"status": "SEALED", "result": result,
+                        "result_sha256": existing["result_sha256"],
+                        "result_signature": result_signature(request.authorization_token, result),
+                        "replayed": True}
             raise HTTPException(409, "One-use evaluation authorization has already been consumed")
+        if request.expires_at < int(time.time()) or request.expires_at != grant["expires_at"] or \
+                grant["expires_at"] < int(time.time()) or grant["cancelled"]:
+            raise HTTPException(403, "Evaluation authorization expired or cancelled")
         holdout_path = DATA / f"{grant['dataset_id']}-{grant['split_sha256']}.npz"
         try:
             with np.load(holdout_path, allow_pickle=False) as archive:

@@ -97,6 +97,51 @@ def test_authenticated_controller_can_stage_protected_holdout(monkeypatch, tmp_p
     assert duplicate.json()["split_sha256"] == identity["split_sha256"]
 
 
+def test_repeated_sealed_evaluation_returns_saved_result_without_reopening_holdout(monkeypatch, tmp_path):
+    client, split_sha = setup_controller_api(monkeypatch, tmp_path)
+    headers = {"Authorization": "Bearer controller-secret-" + "x" * 40}
+    grant_request = {"session_id": "retry-session", "owner_id": "owner",
+                     "experiment_id": "experiment", "attempt_id": "attempt",
+                     "protocol_sha256": "a" * 64, "dataset_id": "fixture-v1",
+                     "dataset_sha256": "d" * 64, "split_sha256": split_sha,
+                     "artifact_sha256": "", "purpose": "confirmatory", "ttl_seconds": 300}
+    artifact = {"format": "taskmint.benchmark-mlp/1", "hidden_activation": "relu",
+                "weights": [[[1.0]], [[1.0]]], "biases": [[0.0], [0.0]],
+                "classes": None, "temperature": 1.0}
+    grant_request["artifact_sha256"] = service.digest(artifact)
+    grant = client.post("/v1/admin/grants", json=grant_request, headers=headers).json()
+    request = {key: grant_request[key] for key in
+               ("session_id", "owner_id", "experiment_id", "attempt_id", "protocol_sha256",
+                "dataset_id", "dataset_sha256", "split_sha256", "artifact_sha256", "purpose")}
+    request.update({"artifact": artifact, "expires_at": grant["expires_at"],
+                    "authorization_token": grant["authorization_token"]})
+    calls = []
+    holdout_reads = []
+    predict = service._predict
+    load = service.np.load
+
+    def counted_predict(*args):
+        calls.append(1)
+        return predict(*args)
+
+    def counted_load(*args, **kwargs):
+        holdout_reads.append(1)
+        return load(*args, **kwargs)
+
+    monkeypatch.setattr(service, "_predict", counted_predict)
+    monkeypatch.setattr(service.np, "load", counted_load)
+    auth = {"Authorization": "Bearer " + grant["authorization_token"]}
+    first = client.post("/v1/evaluate", json=request, headers=auth)
+    replay = client.post("/v1/evaluate", json=request, headers=auth)
+    assert first.status_code == replay.status_code == 200
+    assert first.json()["result"] == replay.json()["result"]
+    assert first.json()["result_sha256"] == replay.json()["result_sha256"]
+    assert first.json()["replayed"] is False
+    assert replay.json()["replayed"] is True
+    assert calls == [1]
+    assert holdout_reads == [1]
+
+
 def test_controller_client_sends_scoped_grant_without_retaining_credential(monkeypatch):
     observed = {}
 

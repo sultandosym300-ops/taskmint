@@ -221,9 +221,11 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request, monkeypatc
         assert "[0.0, 1.0, 2.0, 3.0]" not in serialized
         print("PASS: controller UID authenticated evaluation; response contains aggregate metrics only")
 
-        # Duplicate POST cannot re-open test data; status returns only the saved summary.
+        # Duplicate POST returns the sealed summary without reopening test data.
         duplicate = as_user("taskmint-controller", [sys.executable, str(probe), base + "/v1/evaluate", "POST", str(controller_request)])
-        assert json.loads(duplicate.stdout)["status_code"] == 409
+        duplicate_body = json.loads(duplicate.stdout)["body"]
+        assert json.loads(duplicate.stdout)["status_code"] == 200
+        assert duplicate_body["replayed"] is True and duplicate_body["result"] == result["result"]
         status_file = tmp_path / "controller-status.json"
         status_file.write_text(json.dumps({"authorization_token": auth["authorization_token"]}), encoding="utf-8")
         subprocess.run(["chown", "10001:10001", str(status_file)], check=True)
