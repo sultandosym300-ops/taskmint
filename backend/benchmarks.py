@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -233,7 +233,13 @@ def router(store):
                 ensure_cuda()
             except RuntimeError as exc:
                 raise ValueError(str(exc)) from exc
-        return owned(request).create(config.model_dump())
+        jobs = owned(request)
+        try:
+            from backend.independent_benchmark import IndependentBenchmarkController
+            IndependentBenchmarkController(store, jobs)._check_ready()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return jobs.create(config.model_dump())
 
     @routes.post('/reference', status_code=201)
     def reference(request: Request):

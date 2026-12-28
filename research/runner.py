@@ -1,5 +1,7 @@
 """Reproducible six-arm comparison; selections are frozen before held-out evaluation."""
 from copy import deepcopy
+import hashlib
+import json
 import platform
 import sys
 from time import monotonic, process_time
@@ -130,9 +132,24 @@ def summarize(rows):
 
 
 def run_benchmark(config, memory=None, emit=lambda event: None):
+    """Compatibility guard: local holdout evaluation is no longer supported."""
+    raise RuntimeError("Local holdout evaluation has been removed. Use the authenticated independent evaluator lifecycle.")
+
+
+def run_selection_benchmark(config, load_selection, memory=None, emit=lambda event: None):
+    """Train and freeze candidates from selection-only bundles; never evaluates holdout.
+
+    `load_selection` is expected to read a controller-prepared strict bundle.
+    The returned candidates remain PENDING until a trusted controller evaluates
+    each artifact and persists evaluator-authenticated results.
+    """
     config = validate(config)
+    if not callable(load_selection):
+        raise ValueError("A controller-prepared selection bundle loader is required")
+    if config.get("device", "cpu") != "cpu":
+        raise ValueError("The restricted selection worker currently supports CPU execution only")
     initializer = initial_model
-    cuda = config.get("device", "cpu") == "cuda"
+    cuda = False
     cuda_environment = {}
     if cuda:
         from research.torch_engine import ensure_cuda, initial_model as torch_initializer
@@ -140,44 +157,45 @@ def run_benchmark(config, memory=None, emit=lambda event: None):
         initializer = torch_initializer
         cuda_environment = {"torch": torch.__version__, "cuda_runtime": torch.version.cuda,
                             "gpu": torch.cuda.get_device_name(0),
-                            "gpu_timing_scope": "synchronized CUDA training epoch wall; inference is included in total wall but not separately GPU-timed"}
+                            "gpu_timing_scope": "synchronized CUDA training epoch wall"}
     started, cpu_started = monotonic(), process_time()
-    # A snapshot: no within-run test result can alter recommendations.
     incoming = deepcopy(memory or [])
-    rows, memory_cases, manifests, donor_costs = [], [], [], []
-    donors = []
+    rows, memory_cases, manifests, donor_costs, donors = [], [], [], [], []
     common_gpu_seconds = 0.
     with threadpool_limits(limits=1):
         if config["memory_warmup"] and any(m in config["methods"] for m in ("taskmint_full", "taskmint_explore")):
             for name in config["datasets"]:
                 warm_started, warm_cpu = monotonic(), process_time()
-                task = load_task(name, config["seeds"][0])
-                data = task.selection
+                data = load_selection(name, config["seeds"][0])
                 baseline = initializer(data, config["seeds"][0], config["hidden"])
-                emit({"type": "donor_started", "dataset": name, "seed": config["seeds"][0], "test_access": False})
-                donor = select("taskmint_cold", baseline, data, metric_for(config, data.task), config, [], config["seeds"][0],
-                               lambda event: emit({**event, "phase": "donor", "dataset": name}))
+                emit({"type": "donor_started", "dataset": name, "seed": config["seeds"][0]})
+                donor = select("taskmint_cold", baseline, data, metric_for(config, data.task), config, [],
+                               config["seeds"][0], lambda event: emit({**event, "phase": "donor", "dataset": name}))
                 donors.extend(cases_for(name, data, "taskmint_cold_donor", donor, config["seeds"][0]))
                 donor_costs.append({"dataset": name, "wall_seconds": monotonic() - warm_started,
-                                    "cpu_seconds": process_time() - warm_cpu, "training_runs": donor["costs"]["training_runs"],
-                                    "epochs": donor["costs"]["epochs"], "test_evaluations": 0,
-                                    **({"gpu_seconds": baseline.gpu_training_seconds + donor["costs"]["gpu_seconds"]} if cuda else {})})
+                                    "cpu_seconds": process_time() - warm_cpu,
+                                    "training_runs": donor["costs"]["training_runs"],
+                                    "epochs": donor["costs"]["epochs"]})
         frozen_memory = incoming + donors
         for name in config["datasets"]:
             for seed in config["seeds"]:
                 setup_started, setup_cpu = monotonic(), process_time()
-                task = load_task(name, seed)
-                data = task.selection
+                data = load_selection(name, seed)
                 metric = metric_for(config, data.task)
                 baseline = initializer(data, seed, config["hidden"])
                 initial_sha = fingerprint(baseline)
-                common_cost = {"wall_seconds": monotonic() - setup_started, "cpu_seconds": process_time() - setup_cpu,
-                               "gpu_seconds": getattr(baseline, "gpu_training_seconds", 0), "initial_training_epochs": 6, "initial_training_runs": 1,
+                common_cost = {"wall_seconds": monotonic() - setup_started,
+                               "cpu_seconds": process_time() - setup_cpu,
+                               "gpu_seconds": getattr(baseline, "gpu_training_seconds", 0),
+                               "initial_training_epochs": 6, "initial_training_runs": 1,
                                "preprocessing_included": True}
                 common_gpu_seconds += common_cost["gpu_seconds"]
-                manifests.append(task.manifest)
+                manifests.append({"dataset": name, "dataset_fingerprint": data.fingerprint,
+                                  "seed": seed, "features": len(data.features), "selection_rows": len(data.x),
+                                  "calibration_rows": len(data.calibration_x), "validation_rows": len(data.validation_x),
+                                  "task": data.task, "preprocessing_target_mean": data.target_mean,
+                                  "preprocessing_target_scale": data.target_scale})
                 selected = []
-                # Rotate execution order deterministically to distribute warm-up/ordering effects.
                 order = list(config["methods"])
                 rotation = seed % len(order)
                 for method in order[rotation:] + order[:rotation]:
@@ -189,50 +207,31 @@ def run_benchmark(config, memory=None, emit=lambda event: None):
                     selected.append((method, selection))
                     memory_cases.extend(cases_for(name, data, method, selection, seed))
                 emit({"type": "selection_frozen", "dataset": name, "seed": seed,
-                      "methods": [m for m, _ in selected], "test_access_before_freeze": False})
-                # Evaluation has no route back into select, donor generation, or frozen_memory.
-                before = predict(baseline, task.test_x, data)
-                groups = np.where(task.test_x[:, 0] > np.median(data.x[:, 0]), "feature_0_high", "feature_0_low")
+                      "methods": [method for method, _ in selected]})
                 for method, selection in selected:
-                    proof_started, proof_cpu = monotonic(), process_time()
-                    after = predict(selection["model"], task.test_x, data, selection["temperature"])
-                    proof = paired_proof(task.test_y, before, after, metric, groups, seed,
-                                         comparisons=max(len(config["methods"]) - 1, 1))
-                    row = {"dataset": name, "task": data.task, "seed": seed, "method": method, "metric": metric,
+                    artifact = {**checkpoint(selection["model"]), "temperature": selection["temperature"]}
+                    artifact_bytes = json.dumps(artifact, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+                    candidate_id = uuid4().hex
+                    row = {"candidate_id": candidate_id, "dataset": name, "task": data.task,
+                           "dataset_fingerprint": data.fingerprint, "seed": seed, "method": method,
+                           "metric": metric, "evaluation_status": "PENDING",
+                           "artifact_sha256": hashlib.sha256(artifact_bytes).hexdigest(),
                            "initial_checkpoint_sha256": initial_sha, "common_setup_costs": common_cost,
-                           "test_access_before_freeze": False,
                            **{k: v for k, v in selection.items() if k not in ("model", "temperature")},
-                           "test_loss": loss(task.test_y, after, metric), "test_metrics": diagnose(task.test_y, after, data.task),
-                           "proof": proof, "checkpoint": {**checkpoint(selection["model"]),
-                             "temperature": selection["temperature"], "features": list(data.features),
-                             "preprocessing": task.manifest["preprocessing"]},
-                           "proof_costs": {"wall_seconds": monotonic() - proof_started,
-                                           "cpu_seconds": process_time() - proof_cpu, "gpu_seconds": None if cuda else 0}}
+                           "checkpoint": artifact,
+                           "costs": selection["costs"]}
                     rows.append(row)
-                    emit({"type": "arm_evaluated", "dataset": name, "seed": seed, "method": method,
-                          "validation_loss": row["validation_loss"], "test_loss": row["test_loss"], "costs": row["costs"]})
+                    emit({"type": "candidate_frozen", "dataset": name, "seed": seed,
+                          "method": method, "candidate_id": candidate_id,
+                          "artifact_sha256": row["artifact_sha256"],
+                          "validation_loss": row["validation_loss"]})
     import optuna
-    return {"id": uuid4().hex, "protocol": "taskmint.research/2.0", "config": config, "rows": rows,
-            "comparisons": summarize(rows), "memory_cases": donors + memory_cases,
+    return {"id": uuid4().hex, "status": "SELECTION_COMPLETE", "protocol": "taskmint.research-selection/1",
+            "config": config, "rows": rows, "memory_cases": donors + memory_cases,
             "dataset_manifests": manifests, "donor_costs": donor_costs,
             "total_costs": {"wall_seconds": monotonic() - started, "cpu_seconds": process_time() - cpu_started,
-                            "gpu_seconds": common_gpu_seconds + sum(r["costs"]["gpu_seconds"] for r in rows) + sum(d.get("gpu_seconds", 0) for d in donor_costs)},
+                            "gpu_seconds": common_gpu_seconds + sum(r["costs"].get("gpu_seconds", 0) for r in rows)},
             "environment": {"python": sys.version.split()[0], "numpy": np.__version__, "scipy": scipy.__version__,
-                            "sklearn": sklearn.__version__, "optuna": optuna.__version__, "platform": platform.platform(),
-                            "device": "cuda" if cuda else "cpu", "threads": 1,
-                            "engine": "PyTorch MLP, ReLU, Adam" if cuda else "sklearn incremental MLP, ReLU, Adam", **cuda_environment},
-            "limitations": [
-                "Three small builtin real datasets; five seeds do not establish population-level or cross-domain superiority.",
-                "Seed intervals reuse overlapping examples and are conditional/descriptive. Exploratory contrasts are not independent replications.",
-                "Architecture is fixed in the primary fairness comparison; architecture search is deliberately excluded.",
-                "Temperature calibration uses a reserved training fold. Adaptive validation reuse can still overfit.",
-                "No known subject/site grouping or established label-preserving clinical/chemical counterfactual is supplied.",
-                "Optional CUDA adapter requires a separately installed compatible PyTorch runtime; GPU counters measure synchronized training epoch wall, not kernel-only or inference time. Binary Torch uses two logits whereas sklearn uses one, so CPU/CUDA are separate backend studies." if cuda else "This run uses the default CPU sklearn engine. GPU time is zero; optional CUDA requires a separately installed compatible PyTorch runtime.",
-                "Wall/CPU caps are checked between atomic epochs; an epoch, diagnosis, calibration or search call can overshoot. Report actual costs.",
-                "Equal caps and measured training samples/epochs are reported; early stopping and batch size can leave unequal unused work.",
-                "Fine-tuning gets one continuous run with the same total epoch ceiling; search methods reset to the common checkpoint each trial.",
-                "Memory donor construction is separately charged. Warm-start arm cost excludes this offline cost and must not be read as an end-to-end speed advantage.",
-                "Diabetes has no independent same-task donor in this suite. Two classification datasets only make memory transfer preliminary.",
-                "Targeting reweights/selects existing training examples; it does not acquire new independently labeled data.",
-                "Per-seed proof is Bonferroni-adjusted across arm comparisons; raw seed contrasts remain exploratory.",
-            ]}
+                            "sklearn": sklearn.__version__, "optuna": optuna.__version__,
+                            "platform": platform.platform(), "device": "cuda" if cuda else "cpu",
+                            "threads": 1, **cuda_environment}}

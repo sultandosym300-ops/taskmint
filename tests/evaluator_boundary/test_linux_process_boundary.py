@@ -34,7 +34,7 @@ def as_user(user, args, *, env=None, check=True):
     return result
 
 
-def test_real_linux_identity_boundary_and_one_use_evaluation(request):
+def test_real_linux_identity_boundary_and_one_use_evaluation(request, monkeypatch):
     import pwd
     assert sys.platform.startswith("linux") and os.geteuid() == 0
     identities = {name: pwd.getpwnam(name) for name in ("taskmint-evaluator", "taskmint-controller", "taskmint-selection")}
@@ -256,6 +256,47 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
         cancelled_request = payload | {"attempt_id": "a2", "authorization_token": cancelled["authorization_token"], "expires_at": cancelled["expires_at"]}
         assert controller_post(cancelled_request, "cancelled")["status_code"] == 403
         print("PASS: forged dataset/split/session/protocol/artifact and cancelled authorization rejected")
+
+        # Exercise the real benchmark dispatch through a distinct UID 10002
+        # Docker worker, evaluator UID 10003 service, and trusted host controller.
+        from backend.benchmarks import Benchmarks
+        from backend.store import Store
+        from workers.supervisor import Supervisor
+
+        monkeypatch.setenv("TASKMINT_EVALUATOR_URL", base)
+        monkeypatch.setenv("TASKMINT_EVALUATOR_CONTROLLER_TOKEN", controller_token)
+        monkeypatch.setenv("TASKMINT_SELECTION_IMAGE", os.environ.get("TASKMINT_SELECTION_IMAGE", "taskmint-selection:ci"))
+        benchmark_store = Store(tmp_path / "benchmark.sqlite3", owner="benchmark-owner")
+        benchmark_store.setup()
+        with benchmark_store.conn() as db:
+            db.execute("INSERT INTO users(id,email,password,created) VALUES (?,?,?,?)",
+                       ("benchmark-owner", "benchmark-owner@example.test", "x", "now"))
+        benchmark_jobs = Benchmarks(benchmark_store)
+        benchmark = benchmark_jobs.create({"datasets": ["wine"], "seeds": [7],
+            "methods": ["original", "finetune"], "trials": 1, "epochs": 2,
+            "seconds": 1., "hidden": 8, "metric": "auto", "memory_warmup": False})
+        benchmark_path = tmp_path / "benchmark.sqlite3"
+        subprocess.run(["chown", "10001:10001", str(benchmark_path)], check=True)
+        controller_env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(repo),
+            "TASKMINT_EVALUATOR_URL": base,
+            "TASKMINT_EVALUATOR_CONTROLLER_TOKEN": controller_token,
+            "TASKMINT_SELECTION_IMAGE": os.environ.get("TASKMINT_SELECTION_IMAGE", "taskmint-selection:ci")}
+        dispatch_code = ("from backend.store import Store; from backend.benchmarks import Benchmarks; "
+            "from workers.supervisor import Supervisor; s=Store(r'" + str(benchmark_path) + "', owner='benchmark-owner'); "
+            "j=Benchmarks(s); job=j.claim(); assert job; Supervisor(s).execute_benchmark(job)")
+        controller_run = as_user("taskmint-controller", [sys.executable, "-c", dispatch_code], env=controller_env)
+        completed = benchmark_jobs.get(benchmark["id"])
+        assert completed["state"] == "completed", completed.get("error")
+        assert len(completed["result"]["rows"]) == 2
+        assert all(row["evaluation_status"] == "EVALUATED" for row in completed["result"]["rows"])
+        assert all(row["evaluation"]["result_signature_verified"] is True for row in completed["result"]["rows"])
+        assert all(row["evaluation"]["result"]["experiment_id"] == benchmark["id"]
+                   for row in completed["result"]["rows"])
+        assert all(row["evaluation"]["result"]["artifact_sha256"] == row["artifact_sha256"]
+                   for row in completed["result"]["rows"])
+        assert all("test_loss" in row and "test_metrics" in row for row in completed["result"]["rows"])
+        assert completed["result"]["evaluation_provenance"]["all_results_authenticated"] is True
+        print("PASS: UID 10001 controller dispatched UID 10002 selection worker; UID 10003 evaluator produced signed metrics persisted by the controller")
     finally:
         server.terminate()
         try:

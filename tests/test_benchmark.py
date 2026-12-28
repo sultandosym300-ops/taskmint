@@ -3,16 +3,27 @@ import json
 import numpy as np
 import pytest
 
-from research.data import load_task, verify_partition_indices
+from research.data import load_task, load_selection_bundle, save_selection_bundle, verify_partition_indices
 from research.evaluation import diagnose, interval, loss
 from research.memory import similar_cases
-from research.runner import run_benchmark
+from research.runner import run_selection_benchmark
 
 
 def small(**updates):
     return {"datasets": ["wine"], "seeds": [7], "methods": ["original", "finetune", "taskmint_cold"],
             "trials": 2, "epochs": 3, "seconds": 8, "hidden": 8, "metric": "auto",
             "memory_warmup": False, **updates}
+
+
+def selection_run(config, tmp_path):
+    bundles = {}
+    for name in config.get("datasets", ["wine"]):
+        for seed in config.get("seeds", [7]):
+            path = tmp_path / f"{name}-{seed}.npz"
+            save_selection_bundle(load_task(name, seed).selection, path)
+            bundles[(name, seed)] = path
+    return run_selection_benchmark(config,
+        lambda name, seed: load_selection_bundle(bundles[(name, seed)]))
 
 
 def test_real_data_split_is_disjoint_and_preprocessing_uses_training_only():
@@ -65,50 +76,50 @@ def test_memory_never_recommends_same_dataset_or_test_outcomes():
     assert "test_loss" not in selected[0]
 
 
-def test_real_training_budget_and_identical_checkpoint_for_all_arms():
-    report = run_benchmark(small())
+def test_real_training_budget_and_identical_checkpoint_for_all_arms(tmp_path):
+    report = selection_run(small(), tmp_path)
     rows = report["rows"]
     assert len({row["initial_checkpoint_sha256"] for row in rows}) == 1
     assert all(row["costs"]["epochs"] <= 6 for row in rows)
     assert all(row["costs"]["training_runs"] <= 2 for row in rows)
     original = next(row for row in rows if row["method"] == "original")
     assert original["costs"]["epochs"] == 0
-    assert any(row["test_loss"] != original["test_loss"] for row in rows if row is not original)
+    assert all(row["evaluation_status"] == "PENDING" for row in rows)
+    assert all("test_loss" not in row and "test_metrics" not in row for row in rows)
     assert report["memory_cases"] and all("test_loss" not in case for case in report["memory_cases"])
 
 
-def test_fixed_seed_reproduces_selection_and_test_loss():
-    a, b = run_benchmark(small()), run_benchmark(small())
-    assert [r["test_loss"] for r in a["rows"]] == [r["test_loss"] for r in b["rows"]]
+def test_fixed_seed_reproduces_selection_and_candidate_artifacts(tmp_path):
+    a, b = selection_run(small(), tmp_path), selection_run(small(), tmp_path)
+    assert [r["artifact_sha256"] for r in a["rows"]] == [r["artifact_sha256"] for r in b["rows"]]
     assert [r["selected_params"] for r in a["rows"]] == [r["selected_params"] for r in b["rows"]]
 
 
-def test_test_label_changes_cannot_change_selected_experiments(monkeypatch):
-    from research import runner
-    real = runner.load_task
+def test_selection_runner_never_receives_or_emits_holdout_labels(tmp_path):
     shared = small(methods=["taskmint_cold", "random_search", "optuna"])
-    a = run_benchmark(shared)
-    def changed(name, seed):
-        task = real(name, seed)
-        task.test_y[:] = np.roll(task.test_y, 1)
-        return task
-    monkeypatch.setattr(runner, "load_task", changed)
-    b = run_benchmark(shared)
-    key = lambda report: [(r["method"], r["selected_params"], r["validation_loss"]) for r in report["rows"]]
+    first_task = load_task("wine", 7)
+    second_task = load_task("wine", 7)
+    second_task.test_y[:] = np.roll(second_task.test_y, 1)
+    first, second = tmp_path / "first.npz", tmp_path / "second.npz"
+    save_selection_bundle(first_task.selection, first)
+    save_selection_bundle(second_task.selection, second)
+    a = run_selection_benchmark(shared, lambda *_: load_selection_bundle(first))
+    b = run_selection_benchmark(shared, lambda *_: load_selection_bundle(second))
+    key = lambda report: [(r["method"], r["selected_params"], r["validation_loss"], r["artifact_sha256"]) for r in report["rows"]]
     assert key(a) == key(b)
-    assert [r["test_loss"] for r in a["rows"]] != [r["test_loss"] for r in b["rows"]]
+    assert "test_y" not in json.dumps(a) and "test_loss" not in json.dumps(a)
 
 
-def test_actual_optuna_and_all_ablations_have_equal_search_caps():
-    report = run_benchmark(small(methods=["original", "finetune", "optuna", "taskmint_cold",
-                                          "taskmint_full", "taskmint_no_targeting"]))
+def test_actual_optuna_and_all_ablations_have_equal_search_caps(tmp_path):
+    report = selection_run(small(methods=["original", "finetune", "optuna", "taskmint_cold",
+                                          "taskmint_full", "taskmint_no_targeting"]), tmp_path)
     assert len(report["rows"]) == 6
     assert len(next(r for r in report["rows"] if r["method"] == "optuna")["trials"]) == 2
     assert all(r["costs"]["epochs"] <= 6 for r in report["rows"])
 
 
-def test_fair_random_taskmint_optuna_share_seeded_split_and_search_budget():
-    report = run_benchmark(small(methods=["taskmint_cold", "random_search", "optuna"], trials=3, epochs=2))
+def test_fair_random_taskmint_optuna_share_seeded_split_and_search_budget(tmp_path):
+    report = selection_run(small(methods=["taskmint_cold", "random_search", "optuna"], trials=3, epochs=2), tmp_path)
     rows = {row["method"]: row for row in report["rows"]}
     assert set(rows) == {"taskmint_cold", "random_search", "optuna"}
     assert len({row["initial_checkpoint_sha256"] for row in rows.values()}) == 1
@@ -116,19 +127,18 @@ def test_fair_random_taskmint_optuna_share_seeded_split_and_search_budget():
     assert all(row["costs"]["epoch_cap"] == 6 for row in rows.values())
     assert all(len(row["trials"]) == 3 for row in rows.values())
     assert len({json.dumps(t["params"], sort_keys=True) for t in rows["random_search"]["trials"]}) == 3
-    assert len({tuple(report["dataset_manifests"][0][part]) for part in ("train", "calibration", "validation", "test")}) == 4
+    assert "test" not in report["dataset_manifests"][0]
 
 
 def test_invalid_configuration_fails_instead_of_silent_metric_substitution():
     with pytest.raises(ValueError):
-        run_benchmark(small(metric="mae"))
+        run_selection_benchmark(small(metric="mae"), lambda *_: None)
 
 
-def test_warm_memory_uses_other_datasets_and_preserves_failures():
-    report = run_benchmark(small(datasets=["wine", "breast_cancer"],
-                                 methods=["taskmint_cold", "taskmint_full"], memory_warmup=True))
+def test_warm_memory_uses_other_datasets_and_preserves_failures(tmp_path):
+    report = selection_run(small(datasets=["wine", "breast_cancer"],
+                                 methods=["taskmint_cold", "taskmint_full"], memory_warmup=True), tmp_path)
     assert len(report["donor_costs"]) == 2
-    assert all(d["test_evaluations"] == 0 for d in report["donor_costs"])
     assert all(row["memory_matches"] > 0 for row in report["rows"] if row["method"] == "taskmint_full")
     assert all(row["memory_matches"] == 0 for row in report["rows"] if row["method"] == "taskmint_cold")
     assert all("success" in case and "cpu_seconds" in case for case in report["memory_cases"])
@@ -137,16 +147,16 @@ def test_warm_memory_uses_other_datasets_and_preserves_failures():
                             "global_error", "wine")) == 0
 
 
-def test_very_small_time_budget_is_honestly_marked_and_work_is_bounded():
-    report = run_benchmark(small(methods=["optuna"], trials=12, epochs=100, seconds=.05))
+def test_very_small_time_budget_is_honestly_marked_and_work_is_bounded(tmp_path):
+    report = selection_run(small(methods=["optuna"], trials=12, epochs=100, seconds=.05), tmp_path)
     cost = report["rows"][0]["costs"]
     assert cost["epochs"] <= 1200 and cost["training_runs"] <= 12
     assert cost["budget_exhausted"]
     assert cost["cpu_seconds"] > 0 and cost["wall_seconds"] > 0
 
 
-def test_exploratory_brain_covers_lr_families_without_extra_attempts():
-    report = run_benchmark(small(methods=["taskmint_explore"], trials=4, epochs=2))
+def test_exploratory_brain_covers_lr_families_without_extra_attempts(tmp_path):
+    report = selection_run(small(methods=["taskmint_explore"], trials=4, epochs=2), tmp_path)
     row = report["rows"][0]
     assert [trial["params"]["lr"] for trial in row["trials"][:3]] == [.003, .015, .0005]
     assert len(row["trials"]) == 4 and row["costs"]["epochs"] <= 8

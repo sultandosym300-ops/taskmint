@@ -105,52 +105,61 @@ class Supervisor:
     def execute_benchmark(self, job):
         from backend.benchmarks import Benchmarks
         jobs = Benchmarks(self.store)
+        protocol = job['config'].get('protocol')
+        if protocol in ('autonomy', 'platform10', 'worlds10', 'repair3'):
+            self._execute_specialized_protocol(job, jobs)
+            return
+        try:
+            from backend.independent_benchmark import IndependentBenchmarkController
+            result = IndependentBenchmarkController(self.store, jobs, stop_event=self.stop).run(job)
+            # Success is committed only after every evaluator response is verified.
+            jobs.finish(job['id'], result=result)
+        except InterruptedError as exc:
+            jobs.finish(job['id'], error=str(exc))
+        except Exception as exc:
+            log.exception('Independent benchmark execution failed for %s', job['id'])
+            jobs.finish(job['id'], error=str(exc)[:500])
+
+    def _execute_specialized_protocol(self, job, jobs):
         from backend.process_limits import CapabilityUnavailable, launch_limited
-        env = benchmark_worker_environment()
-        for name in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
-            env[name] = '1'
         config = job['config']
-        if config.get('protocol') in ('autonomy','platform10','worlds10'):
-            allowance = min(max(float(config.get('seconds',60)),1),600) + 45
-        else:
-            allowance = len(config['datasets']) * len(config['seeds']) * (len(config['methods']) + int(config['memory_warmup'])) * config['seconds'] + 60
-        if config.get('protocol')=='repair3':
-            from repair3.runner import estimate_case_count
-            donors=4*len(config['families']) if config['memory_warmup'] else 0
-            allowance=(estimate_case_count(config)*len(config['methods'])+donors)*config['seconds']+120
-        deadline = monotonic() + allowance
+        if protocol := config.get('protocol'):
+            allowance = min(max(float(config.get('seconds', 60)), 1), 600) + 45
+            if protocol == 'repair3':
+                from repair3.runner import estimate_case_count
+                donors = 4 * len(config['families']) if config.get('memory_warmup') else 0
+                allowance = (estimate_case_count(config) * len(config['methods']) + donors) * config['seconds'] + 120
+        env = benchmark_worker_environment()
+        command = [sys.executable, '-m', 'workers.specialized', str(self.store.path), job['id']]
+        child = None
         process_limit = None
         try:
-            command = [sys.executable, '-m', 'workers.benchmark', str(self.store.path), job['id']]
             if config.get('hard_memory_limit_bytes'):
                 child, process_limit = launch_limited(command, cwd=ROOT, env=env,
-                    memory_bytes=int(config['hard_memory_limit_bytes']), cpu_seconds=float(config.get('hard_cpu_seconds', allowance)))
+                    memory_bytes=int(config['hard_memory_limit_bytes']),
+                    cpu_seconds=float(config.get('hard_cpu_seconds', allowance)))
             else:
                 child = subprocess.Popen(command, cwd=ROOT, env=env)
-        except CapabilityUnavailable as exc:
-            log.error('Hard process-tree limits unavailable for benchmark %s: %s', job['id'], exc)
-            jobs.finish(job['id'], error='Required OS process-tree resource enforcement is unavailable; worker was not started')
-            return
-        except OSError:
-            log.exception('Unable to start the research worker')
-            jobs.finish(job['id'], error='Unable to start the local research worker')
-            return
-        try:
+            deadline = monotonic() + allowance
             while child.poll() is None:
-                if self.stop.wait(.15) or monotonic() >= deadline:
-                    jobs.finish(job['id'], error='Service stopped or total benchmark ceiling exceeded')
-                    break
-                if jobs.state(job['id']) != 'running':
+                if self.stop.wait(.15) or monotonic() >= deadline or jobs.state(job['id']) != 'running':
+                    jobs.finish(job['id'], error='Specialized worker stopped, was cancelled, or exceeded its time ceiling')
                     break
                 violation = inspect_resources(child, allowance)
                 if violation:
                     jobs.finish(job['id'], error=violation)
                     break
+        except CapabilityUnavailable as exc:
+            jobs.finish(job['id'], error=f'Required OS process-tree limits unavailable: {exc}')
+        except OSError as exc:
+            jobs.finish(job['id'], error=f'Unable to start specialized worker: {exc}')
         finally:
-            terminate_family(child)
+            if child is not None:
+                terminate_family(child)
             if process_limit:
                 process_limit.close()
-        jobs.finish(job['id'], error='Benchmark worker exited before completing its report')
+        if jobs.state(job['id']) == 'running':
+            jobs.finish(job['id'], error='Specialized worker exited before completing its report')
 
     def execute(self, job):
         ident = job["id"]

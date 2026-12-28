@@ -385,6 +385,8 @@ def evaluate(request: EvaluationRequest, authorization: str = Header(default="")
             result = {"status": "EVALUATED", "task": meta["task"], "metrics": _score(y, predicted, meta["task"]),
                       "session_id": grant["session_id"], "owner_id": grant["owner_id"],
                       "experiment_id": grant["experiment_id"],
+                      "grant_id": token_hash, "evaluator": "taskmint-independent-evaluator/1",
+                      "evaluated_at": int(time.time()),
                       "dataset_id": grant["dataset_id"], "dataset_sha256": grant["dataset_sha256"],
                       "split_sha256": grant["split_sha256"],
                       "artifact_sha256": request.artifact_sha256, "protocol_sha256": grant["protocol_sha256"],

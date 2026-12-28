@@ -1,6 +1,10 @@
 """Versioned real datasets and train-only preprocessing with duplicate-safe splits."""
 from dataclasses import dataclass
 import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
 
 import numpy as np
 import sklearn
@@ -63,6 +67,68 @@ class TaskData:
     test_x: np.ndarray
     test_y: np.ndarray
     manifest: dict
+
+
+_SELECTION_ARRAYS = {"x", "y", "calibration_x", "calibration_y", "validation_x", "validation_y", "metadata"}
+_SELECTION_META = {"schema", "task", "classes", "fingerprint", "features", "target_mean",
+                   "target_scale", "dataset"}
+
+
+def save_selection_bundle(selection: SelectionData, path):
+    """Atomically serialize only training, calibration, and validation data."""
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    metadata = {"schema": "taskmint.selection/1", "task": selection.task,
+                "classes": selection.classes, "fingerprint": selection.fingerprint,
+                "features": list(selection.features), "target_mean": selection.target_mean,
+                "target_scale": selection.target_scale, "dataset": selection.dataset}
+    encoded = json.dumps(metadata, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    fd, temporary = tempfile.mkstemp(prefix=".selection-", suffix=".npz", dir=destination.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            np.savez_compressed(stream, x=selection.x, y=selection.y,
+                                calibration_x=selection.calibration_x, calibration_y=selection.calibration_y,
+                                validation_x=selection.validation_x, validation_y=selection.validation_y,
+                                metadata=np.asarray(encoded))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, destination)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+    return destination
+
+
+def load_selection_bundle(path):
+    """Load a strict worker-side bundle; reject any extra holdout field."""
+    with np.load(path, allow_pickle=False) as archive:
+        if set(archive.files) != _SELECTION_ARRAYS:
+            raise ValueError("Selection bundle has missing or unexpected fields")
+        arrays = {key: np.asarray(archive[key]) for key in _SELECTION_ARRAYS - {"metadata"}}
+        try:
+            metadata = json.loads(str(archive["metadata"].item()))
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            raise ValueError("Selection bundle metadata is malformed") from exc
+    if not isinstance(metadata, dict) or set(metadata) != _SELECTION_META or metadata.get("schema") != "taskmint.selection/1":
+        raise ValueError("Selection bundle metadata has missing or unexpected fields")
+    x, y = arrays["x"], arrays["y"]
+    calibration_x, calibration_y = arrays["calibration_x"], arrays["calibration_y"]
+    validation_x, validation_y = arrays["validation_x"], arrays["validation_y"]
+    if (x.ndim != 2 or calibration_x.ndim != 2 or validation_x.ndim != 2 or
+            y.ndim != 1 or calibration_y.ndim != 1 or validation_y.ndim != 1 or
+            x.shape[1] < 1 or calibration_x.shape[1] != x.shape[1] or validation_x.shape[1] != x.shape[1] or
+            len(x) != len(y) or len(calibration_x) != len(calibration_y) or
+            len(validation_x) != len(validation_y) or not all(np.isfinite(a).all() for a in arrays.values())):
+        raise ValueError("Selection bundle arrays are malformed or nonfinite")
+    if metadata["task"] not in {"classification", "regression"} or not isinstance(metadata["features"], list):
+        raise ValueError("Selection bundle task metadata is malformed")
+    return SelectionData(x, y, calibration_x, calibration_y, validation_x, validation_y,
+                         metadata["task"], int(metadata["classes"]), str(metadata["fingerprint"]),
+                         tuple(str(feature) for feature in metadata["features"]),
+                         float(metadata["target_mean"]), float(metadata["target_scale"]), str(metadata["dataset"]))
 
 
 def load_task(name, seed):
