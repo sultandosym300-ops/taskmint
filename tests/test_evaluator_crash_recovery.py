@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -89,6 +90,12 @@ def _post_evaluation(base, request):
         raise RuntimeError(f"Evaluator returned HTTP {exc.code}: {exc.read().decode(errors='replace')}") from exc
 
 
+def _readonly_database(path):
+    db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+    db.row_factory = sqlite3.Row
+    return db
+
+
 def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_once(monkeypatch, request):
     if (os.name != "posix" or os.geteuid() != 0 or
             os.environ.get("TASKMINT_LINUX_IDENTITY_TESTS") != "1"):
@@ -166,7 +173,7 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
         with pytest.raises(Exception):
             pending.result(timeout=10)
 
-    with service.connect() as db:
+    with _readonly_database(service.DB) as db:
         assert db.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0] == 0
 
     restarted = _start_evaluator(root, port)
@@ -178,7 +185,7 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
         assert status == 200 and replay["replayed"] is True
         assert replay["result"] == sealed["result"]
         assert replay["result_sha256"] == sealed["result_sha256"]
-        with service.connect() as db:
+        with _readonly_database(service.DB) as db:
             row = db.execute("SELECT state,request_sha256,result_sha256 FROM evaluations").fetchone()
             assert row["state"] == "SEALED"
             assert row["request_sha256"] == service.digest({k: v for k, v in request.items() if k != "authorization_token"})
