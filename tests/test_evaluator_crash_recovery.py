@@ -44,10 +44,26 @@ def _wait_healthy(base, process):
     raise AssertionError(f"Evaluator did not become healthy: {error}")
 
 
-def _start_evaluator(root, port, extra_pythonpath=None, pause_flag=None):
+def _start_evaluator(root, port, pause_flag=None):
     repo = str(Path(__file__).resolve().parents[1])
-    runner = extra_pythonpath / "run_evaluator.py"
-    command = [sys.executable, str(runner), str(port)]
+    runner = (
+        "import os, sys, time\n"
+        "sys.path.insert(0, os.getcwd())\n"
+        "import evaluator.service as service\n"
+        "flag = os.environ.get('TASKMINT_TEST_PAUSE_FLAG')\n"
+        "if flag:\n"
+        "    from pathlib import Path\n"
+        "    original = service._predict\n"
+        "    def pause_once(*args):\n"
+        "        marker = Path(flag)\n"
+        "        if not marker.exists():\n"
+        "            marker.write_text('inside evaluation transaction')\n"
+        "            time.sleep(120)\n"
+        "        return original(*args)\n"
+        "    service._predict = pause_once\n"
+        "import uvicorn\n"
+        "uvicorn.run(service.app, host='127.0.0.1', port=int(sys.argv[1]), log_level='error')\n")
+    command = [sys.executable, "-c", runner, str(port)]
     run_env = ["TASKMINT_EVALUATOR_ROOT=" + str(root), "PYTHONPATH=" + repo]
     if pause_flag:
         run_env.append("TASKMINT_TEST_PAUSE_FLAG=" + str(pause_flag))
@@ -117,33 +133,9 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
     os.chown(service.DB, evaluator_identity.pw_uid, evaluator_identity.pw_gid)
 
     pause_flag = root / "entered-predict"
-    hook_dir = root / "startup-hook"
-    hook_dir.mkdir()
-    os.chmod(hook_dir, 0o755)
-    repo_path = str(Path(__file__).resolve().parents[1])
-    (hook_dir / "run_evaluator.py").write_text(
-        "import os, sys, time\n"
-        "from pathlib import Path\n"
-        f"sys.path.insert(0, {repo_path!r})\n"
-        "import evaluator.service as service\n"
-        "flag = os.environ.get('TASKMINT_TEST_PAUSE_FLAG')\n"
-        "if flag:\n"
-        "    original = service._predict\n"
-        "    def pause_once(*args):\n"
-        "        marker = Path(flag)\n"
-        "        if not marker.exists():\n"
-        "            marker.write_text('inside evaluation transaction')\n"
-        "            time.sleep(120)\n"
-        "        return original(*args)\n"
-        "    service._predict = pause_once\n"
-        "import uvicorn\n"
-        "uvicorn.run(service.app, host='127.0.0.1', port=int(sys.argv[1]), log_level='error')\n",
-        encoding="utf-8")
-    os.chmod(hook_dir / "run_evaluator.py", 0o644)
-
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
-    crashed = _start_evaluator(root, port, hook_dir, pause_flag)
+    crashed = _start_evaluator(root, port, pause_flag=pause_flag)
     with ThreadPoolExecutor(max_workers=1) as pool:
         pending = pool.submit(_post_evaluation, base, request)
         deadline = time.monotonic() + 10
@@ -160,7 +152,7 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
     with service.connect() as db:
         assert db.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0] == 0
 
-    restarted = _start_evaluator(root, port, hook_dir)
+    restarted = _start_evaluator(root, port)
     try:
         status, sealed = _post_evaluation(base, request)
         assert status == 200 and sealed["status"] == "SEALED"
