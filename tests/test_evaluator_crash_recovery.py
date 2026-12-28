@@ -136,10 +136,11 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
                 "dataset_id", "dataset_sha256", "split_sha256", "artifact_sha256", "purpose")}
     request.update({"artifact": artifact, "expires_at": grant["expires_at"],
                     "authorization_token": grant["authorization_token"]})
+    for path in root.rglob("*"):
+        os.chown(path, evaluator_identity.pw_uid, evaluator_identity.pw_gid)
+        os.chmod(path, 0o700 if path.is_dir() else 0o600)
     os.chown(root, evaluator_identity.pw_uid, evaluator_identity.pw_gid)
-    os.chown(app_root, evaluator_identity.pw_uid, evaluator_identity.pw_gid)
-    os.chown(service.DATA, evaluator_identity.pw_uid, evaluator_identity.pw_gid)
-    os.chown(service.DB, evaluator_identity.pw_uid, evaluator_identity.pw_gid)
+    os.chmod(root, 0o700)
 
     pause_flag = root / "entered-predict"
     port = _free_port()
