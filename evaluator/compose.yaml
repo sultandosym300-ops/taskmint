@@ -1,0 +1,22 @@
+services:
+  evaluator:
+    build:
+      context: ..
+      dockerfile: evaluator/Dockerfile
+    image: taskmint-evaluator:local
+    user: "10003:10003"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp:rw,noexec,nosuid,nodev,size=16m]
+    volumes:
+      - ${TASKMINT_EVALUATOR_STORAGE:-/var/lib/taskmint-evaluator}:/var/lib/taskmint-evaluator:rw
+    ports:
+      - "127.0.0.1:8781:8781"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8781/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s

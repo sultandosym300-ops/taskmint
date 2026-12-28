@@ -1,0 +1,44 @@
+name: TaskMint Phase 5 evaluator verification
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  uid-boundary:
+    runs-on: ubuntu-latest
+    env:
+      TASKMINT_LINUX_IDENTITY_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install evaluator and test dependencies
+        run: python -m pip install -r evaluator/requirements.txt pytest
+      - name: Create isolated identities
+        run: |
+          sudo useradd --system --uid 10003 --no-create-home --shell /usr/sbin/nologin taskmint-evaluator
+          sudo useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin taskmint-controller
+          sudo useradd --system --uid 10002 --no-create-home --shell /usr/sbin/nologin taskmint-selection
+      - name: Run real Linux UID boundary and evaluator IPC tests
+        run: sudo env TASKMINT_LINUX_IDENTITY_TESTS=1 PYTHONPATH="$GITHUB_WORKSPACE" "$(which python)" -m pytest tests/evaluator_boundary/test_linux_process_boundary.py -s -vv
+
+  full-python-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-deep.txt
+      - name: Install base and declared deep CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-deep.txt
+      - name: Run complete Python test suite
+        run: python -m pytest -ra -q

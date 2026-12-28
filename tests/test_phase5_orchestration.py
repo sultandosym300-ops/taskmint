@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import json
 import subprocess
 import sys
 
@@ -150,6 +151,45 @@ def test_holdout_identity_is_global_and_unintegrated_evaluator_fails_closed(tmp_
         child.terminate()
         child.wait(timeout=5)
     assert duplicate["state"] == "RESERVED"
+
+
+def test_phase5_does_not_queue_or_fall_back_when_independent_evaluator_is_unavailable(tmp_path):
+    store, sid = setup_store(tmp_path / "phase5-no-fallback.db")
+    repo = Orchestrator(store)
+    source_root = tmp_path / "source"
+    source_root.mkdir()
+    (source_root / "model.py").write_text("candidate = 'frozen'\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=source_root, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.test"], cwd=source_root, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=source_root, check=True)
+    subprocess.run(["git", "add", "model.py"], cwd=source_root, check=True)
+    subprocess.run(["git", "commit", "-qm", "fixture"], cwd=source_root, check=True)
+    snapshot = repo.capture_source(sid, source_root)
+    variance_id = "verified-variance"
+    variance = {"independent_unit_count": 5, "paired_sd": .2, "analysis_status": "ANALYZED"}
+    encoded = json.dumps(variance, sort_keys=True, separators=(",", ":"))
+    with store.conn() as db:
+        db.execute("INSERT INTO research_evidence VALUES (?,?,?,?,?,?,?)",
+                   (variance_id, sid, store.owner, "STATISTICAL_RESULT", encoded,
+                    hashlib.sha256(encoded.encode()).hexdigest(), "now"))
+    protocol = {
+        "design_type": "controlled", "datasets": ["wine"], "seeds": [1, 2, 3, 4, 5],
+        "methods": ["taskmint_cold", "optuna"], "baseline": "taskmint_cold", "metric": "log_loss",
+        "trials": 1, "epochs": 4, "seconds": 5., "max_retries": 1, "dependencies": [],
+        "test_evaluation": "sealed_once_after_freeze",
+        "analysis": {"template": "paired_continuous_t_v1", "primary_arm": "optuna", "control_arm": "taskmint_cold",
+                     "alpha": .05, "family": ["optuna"], "practical_effect_threshold": .01,
+                     "power_target": .8, "variance_evidence_id": variance_id,
+                     "multiplicity": "none_predeclared_single_comparison"},
+        "source_manifest": {"source_snapshot_id": snapshot["id"], "sha256": snapshot["sha256"]},
+        "dataset_manifest": {"dataset": "wine", "sha256": "b" * 64},
+    }
+    result = repo.create_experiment(sid, protocol, source_snapshot_available=True)
+    assert result["execution_available"] is False
+    assert "no benchmark job was queued" in result["blocked_reason"]
+    with store.conn() as db:
+        assert db.execute("SELECT state FROM research_experiments WHERE id=?", (result["id"],)).fetchone()["state"] == "READY"
+        assert db.execute("SELECT COUNT(*) FROM research_runs").fetchone()[0] == 0
 
 
 def test_sealed_holdout_result_is_not_returned_to_another_owner_or_session(tmp_path):

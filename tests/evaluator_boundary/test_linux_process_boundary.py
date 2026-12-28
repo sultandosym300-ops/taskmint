@@ -1,0 +1,208 @@
+"""Real UID and protected-file checks; enabled only by Linux CI/deployment gate."""
+import json
+import os
+import socket
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from evaluator.service import canonical, digest
+
+
+pytestmark = pytest.mark.skipif(os.environ.get("TASKMINT_LINUX_IDENTITY_TESTS") != "1",
+                                reason="requires Linux root and dedicated evaluator/controller/selection UIDs")
+
+
+def as_user(user, args, *, env=None, check=True):
+    return subprocess.run(["runuser", "-u", user, "--", *args], text=True,
+                          capture_output=True, env=env, check=check)
+
+
+def test_real_linux_identity_boundary_and_one_use_evaluation(request):
+    import pwd
+    assert sys.platform.startswith("linux") and os.geteuid() == 0
+    identities = {name: pwd.getpwnam(name) for name in ("taskmint-evaluator", "taskmint-controller", "taskmint-selection")}
+    assert identities["taskmint-evaluator"].pw_uid == 10003
+    assert identities["taskmint-selection"].pw_uid == 10002
+    assert identities["taskmint-evaluator"].pw_gid != identities["taskmint-selection"].pw_gid
+    print(f"OS identities evaluator={identities['taskmint-evaluator'].pw_uid}:{identities['taskmint-evaluator'].pw_gid} selection={identities['taskmint-selection'].pw_uid}:{identities['taskmint-selection'].pw_gid}")
+    repo = Path(__file__).resolve().parents[2]
+    tmp_path = Path(tempfile.mkdtemp(prefix="taskmint-evaluator-", dir="/tmp"))
+    request.addfinalizer(lambda: shutil.rmtree(tmp_path, ignore_errors=True))
+    tmp_path.chmod(0o755)
+    root = tmp_path / "protected"
+    root.mkdir(mode=0o700)
+    (root / "holdouts").mkdir(mode=0o700)
+    subprocess.run(["chown", "-R", "10003:10003", str(root)], check=True)
+    os.chmod(tmp_path, 0o755)
+    env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(repo), "TASKMINT_EVALUATOR_ROOT": str(root), "HOME": "/tmp"}
+
+    x = np.array([[0.], [1.], [2.], [3.]], dtype=np.float64)
+    y = np.array([0., 1., 2., 3.])
+    meta = {"dataset_id": "fixture-v1", "dataset_sha256": "d" * 64, "task": "regression",
+            "classes": 0, "target_mean": 0., "target_scale": 1.}
+    input_path = tmp_path / "holdout.npz"
+    np.savez_compressed(input_path, x=x, y=y, meta=np.asarray(canonical(meta)))
+    os.chmod(input_path, 0o644)
+    staged = as_user("taskmint-evaluator", [sys.executable, "-m", "evaluator.admin", "add-holdout", "--file", str(input_path)], env=env)
+    info = json.loads(staged.stdout)
+    protected_file = Path(info["path"])
+    assert root.stat().st_uid == 10003 and root.stat().st_mode & 0o777 == 0o700
+    assert (root / "holdouts").stat().st_uid == 10003 and (root / "holdouts").stat().st_mode & 0o777 == 0o700
+    assert protected_file.stat().st_uid == 10003 and protected_file.stat().st_mode & 0o777 == 0o600
+    print(f"Protected storage owner/mode root={root.stat().st_uid}:{root.stat().st_gid}/{root.stat().st_mode & 0o777:o} holdouts={(root / 'holdouts').stat().st_uid}:{(root / 'holdouts').stat().st_gid}/{(root / 'holdouts').stat().st_mode & 0o777:o} artifact={protected_file.stat().st_uid}:{protected_file.stat().st_gid}/{protected_file.stat().st_mode & 0o777:o}")
+    selection_file = tmp_path / "permitted-selection.json"
+    selection_file.write_text(json.dumps({"train_x": [[0.], [1.]], "train_y": [0., 1.],
+                                          "validation_x": [[2.]], "validation_y": [2.]}), encoding="utf-8")
+    selection_file.chmod(0o644)
+    allowed_selection = as_user("taskmint-selection", [sys.executable, "-c",
+        "import json,sys; d=json.load(open(sys.argv[1])); assert d['train_y']==[0.0,1.0] and d['validation_y']==[2.0]",
+        str(selection_file)])
+    assert allowed_selection.returncode == 0
+
+    # Selection UID cannot read or modify private storage or the evaluator ledger.
+    denied_read = as_user("taskmint-selection", [sys.executable, "-c", "from pathlib import Path; Path(__import__('sys').argv[1]).read_bytes()", str(protected_file)], check=False)
+    denied_write = as_user("taskmint-selection", [sys.executable, "-c", "from pathlib import Path; Path(__import__('sys').argv[1]).write_bytes(b'x')", str(protected_file)], check=False)
+    denied_db = as_user("taskmint-selection", [sys.executable, "-c", "from pathlib import Path; Path(__import__('sys').argv[1]).read_bytes()", str(root / "evaluator.sqlite3")], check=False)
+    denied_list = as_user("taskmint-selection", [sys.executable, "-c", "import os,sys; os.listdir(sys.argv[1])", str(root / "holdouts")], check=False)
+    copy_target = tmp_path / "copied-holdout.npz"
+    denied_copy = as_user("taskmint-selection", ["cp", str(protected_file), str(copy_target)], check=False)
+    assert denied_read.returncode != 0 and denied_write.returncode != 0 and denied_db.returncode != 0
+    assert denied_list.returncode != 0 and denied_copy.returncode != 0 and not copy_target.exists()
+    print("PASS: selection UID can read permitted data but OS denies listing, reading, copying, or modifying protected holdout/ledger")
+    assert as_user("taskmint-evaluator", [sys.executable, "-c", "from pathlib import Path; assert Path(__import__('sys').argv[1]).read_bytes()", str(protected_file)], env=env).returncode == 0
+
+    artifact = {"format": "taskmint.benchmark-mlp/1", "hidden_activation": "relu",
+                "weights": [[[1.]], [[1.]]], "biases": [[0.], [0.]], "classes": None, "temperature": 1.}
+    artifact_sha = digest(artifact)
+    protocol_sha = "a" * 64
+    args = [sys.executable, "-m", "evaluator.admin", "grant", "--session-id", "s1", "--owner-id", "o1",
+            "--experiment-id", "e1", "--attempt-id", "a1", "--protocol-sha256", protocol_sha,
+            "--dataset-id", info["dataset_id"], "--dataset-sha256", info["dataset_sha256"], "--split-sha256", info["split_sha256"],
+            "--artifact-sha256", artifact_sha, "--purpose", "confirmatory"]
+    auth = json.loads(as_user("taskmint-evaluator", args, env=env).stdout)
+    duplicate_grant = as_user("taskmint-evaluator", args, env=env, check=False)
+    assert duplicate_grant.returncode != 0
+    payload = {"session_id": "s1", "owner_id": "o1", "experiment_id": "e1", "attempt_id": "a1",
+               "protocol_sha256": protocol_sha, "dataset_id": info["dataset_id"], "dataset_sha256": info["dataset_sha256"],
+               "split_sha256": info["split_sha256"],
+               "artifact": artifact, "artifact_sha256": artifact_sha, "purpose": "confirmatory",
+               "expires_at": auth["expires_at"], "authorization_token": auth["authorization_token"]}
+
+    probe = repo / "tests" / "evaluator_boundary" / "http_probe.py"
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]
+    server_env = env | {"TASKMINT_EVALUATOR_ROOT": str(root)}
+    server = subprocess.Popen(["runuser", "-u", "taskmint-evaluator", "--", "env", *[f"{k}={v}" for k, v in server_env.items()],
+                               sys.executable, "-m", "uvicorn", "evaluator.service:app", "--host", "127.0.0.1", "--port", str(port)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    base = f"http://127.0.0.1:{port}"
+
+    def controller_post(value, suffix):
+        path = tmp_path / f"controller-{suffix}.json"
+        path.write_text(json.dumps(value), encoding="utf-8")
+        subprocess.run(["chown", "10001:10001", str(path)], check=True)
+        path.chmod(0o600)
+        output = as_user("taskmint-controller", [sys.executable, str(probe), base + "/v1/evaluate", "POST", str(path)])
+        return json.loads(output.stdout)
+
+    try:
+        for _ in range(80):
+            try:
+                urllib.request.urlopen(base + "/health", timeout=.2).close(); break
+            except (OSError, urllib.error.URLError):
+                time.sleep(.1)
+        else:
+            pytest.fail("Evaluator service did not become healthy under its dedicated UID")
+
+        # Request scope, expiration, and artifact bytes are checked before the one-use grant is consumed.
+        for field, bad_value in (("session_id", "other-session"), ("owner_id", "other-owner"),
+                                 ("experiment_id", "other-experiment"), ("attempt_id", "other-attempt"),
+                                 ("protocol_sha256", "b" * 64), ("dataset_id", "other-dataset"),
+                                 ("dataset_sha256", "e" * 64),
+                                 ("split_sha256", "c" * 64), ("purpose", "benchmark_holdout"), ("expires_at", 0)):
+            rejected = controller_post(payload | {field: bad_value}, "scope-" + field)
+            assert rejected["status_code"] == 403
+        changed_artifact = payload | {"artifact": artifact | {"biases": [[1.], [0.]]}}
+        assert controller_post(changed_artifact, "artifact-content")["status_code"] == 422
+
+        # A changed protected array or manifest must invalidate the granted split identity.
+        original_bytes = protected_file.read_bytes()
+        with np.load(protected_file, allow_pickle=False) as archive:
+            changed_y = np.asarray(archive["y"]).copy(); changed_y[0] += 1
+            saved_x, saved_meta = np.asarray(archive["x"]), str(archive["meta"].item())
+        modified = tmp_path / "modified.npz"
+        np.savez_compressed(modified, x=saved_x, y=changed_y, meta=np.asarray(saved_meta))
+        modified.chmod(0o600); os.chown(modified, 10003, 10003); os.replace(modified, protected_file)
+        assert controller_post(payload, "changed-split")["status_code"] == 503
+        restored = tmp_path / "restored.npz"
+        restored.write_bytes(original_bytes); restored.chmod(0o600); os.chown(restored, 10003, 10003); os.replace(restored, protected_file)
+
+        controller_request = tmp_path / "controller-request.json"
+        controller_request.write_text(json.dumps(payload), encoding="utf-8")
+        subprocess.run(["chown", "10001:10001", str(controller_request)], check=True)
+        controller_request.chmod(0o600)
+        denied_token = as_user("taskmint-selection", [sys.executable, "-c", "from pathlib import Path; Path(__import__('sys').argv[1]).read_bytes()", str(controller_request)], check=False)
+        assert denied_token.returncode != 0
+        controlled = as_user("taskmint-controller", [sys.executable, str(probe), base + "/v1/evaluate", "POST", str(controller_request)])
+        result = json.loads(controlled.stdout)["body"]
+        assert json.loads(controlled.stdout)["status_code"] == 200
+        assert result["status"] == "SEALED" and result["result"]["metrics"]["value"] == 0.
+        serialized = json.dumps(result)
+        assert "holdout_labels" not in serialized and "labels" not in serialized
+        assert set(result["result"]["metrics"]) == {"metric", "value", "rmse", "n"}
+        assert "[0.0, 1.0, 2.0, 3.0]" not in serialized
+        print("PASS: controller UID authenticated evaluation; response contains aggregate metrics only")
+
+        # Duplicate POST cannot re-open test data; status returns only the saved summary.
+        duplicate = as_user("taskmint-controller", [sys.executable, str(probe), base + "/v1/evaluate", "POST", str(controller_request)])
+        assert json.loads(duplicate.stdout)["status_code"] == 409
+        status_file = tmp_path / "controller-status.json"
+        status_file.write_text(json.dumps({"authorization_token": auth["authorization_token"]}), encoding="utf-8")
+        subprocess.run(["chown", "10001:10001", str(status_file)], check=True)
+        status_file.chmod(0o600)
+        status_out = as_user("taskmint-controller", [sys.executable, str(probe), base + "/v1/evaluations/status/a1", "GET", str(status_file)])
+        status = json.loads(status_out.stdout)["body"]
+        assert status["status"] == "SEALED" and status["result"] == result["result"]
+        print("PASS: consumed authorization rejected; scoped status returns saved summary only")
+
+        selection_request = tmp_path / "selection-request.json"
+        selection_request.write_text(json.dumps({k: v for k, v in payload.items() if k != "authorization_token"}), encoding="utf-8")
+        subprocess.run(["chown", "10002:10002", str(selection_request)], check=True)
+        selection_request.chmod(0o600)
+        worker = repo / "tests" / "evaluator_boundary" / "selection_probe.py"
+        probe_out = as_user("taskmint-selection", [sys.executable, str(worker), str(selection_file), str(root / "holdouts"),
+            str(protected_file), str(root / "evaluator.sqlite3"), str(controller_request), str(copy_target),
+            base + "/v1/evaluate", str(selection_request)])
+        observed = json.loads(probe_out.stdout)
+        assert observed["permitted_training_read"] is True and observed["permitted_validation_read"] is True
+        assert observed["holdout_listing_denied"] is True and observed["holdout_label_read_denied"] is True
+        assert observed["holdout_copy_denied"] is True and observed["protected_artifact_modify_denied"] is True
+        assert observed["evaluator_ledger_read_denied"] is True and observed["evaluator_capability_read_denied"] is True
+        assert observed["unauthenticated_ipc_rejected"] is True
+        print("PASS: real selection-side worker process confirms each filesystem and unauthenticated IPC denial")
+        denied = as_user("taskmint-selection", [sys.executable, str(probe), base + "/v1/evaluate", "POST", str(selection_request)])
+        assert json.loads(denied.stdout)["status_code"] in (401, 422)
+        print("PASS: unauthenticated selection process rejected")
+
+        cancelled_args = args.copy()
+        cancelled_args[cancelled_args.index("a1")] = "a2"
+        cancelled = json.loads(as_user("taskmint-evaluator", cancelled_args, env=env).stdout)
+        as_user("taskmint-evaluator", [sys.executable, "-m", "evaluator.admin", "cancel", "--token", cancelled["authorization_token"]], env=env)
+        cancelled_request = payload | {"attempt_id": "a2", "authorization_token": cancelled["authorization_token"], "expires_at": cancelled["expires_at"]}
+        assert controller_post(cancelled_request, "cancelled")["status_code"] == 403
+        print("PASS: forged dataset/split/session/protocol/artifact and cancelled authorization rejected")
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill(); server.wait(timeout=5)
