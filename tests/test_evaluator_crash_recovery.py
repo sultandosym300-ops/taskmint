@@ -8,6 +8,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import numpy as np
@@ -81,8 +82,11 @@ def _post_evaluation(base, request):
     payload = json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
     headers = {"Content-Type": "application/json",
                "Authorization": "Bearer " + request["authorization_token"]}
-    with urlopen(Request(base + "/v1/evaluate", payload, headers), timeout=20) as response:
-        return response.status, json.loads(response.read())
+    try:
+        with urlopen(Request(base + "/v1/evaluate", payload, headers), timeout=20) as response:
+            return response.status, json.loads(response.read())
+    except HTTPError as exc:
+        raise RuntimeError(f"Evaluator returned HTTP {exc.code}: {exc.read().decode(errors='replace')}") from exc
 
 
 def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_once(monkeypatch, request):
@@ -148,7 +152,12 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
             if crashed.poll() is not None:
                 raise AssertionError("Evaluator exited before the injected crash point")
             if pending.done():
-                pending.result()
+                try:
+                    pending.result()
+                except Exception as exc:
+                    crashed.terminate()
+                    _, process_error = crashed.communicate(timeout=5)
+                    raise AssertionError(f"Evaluation request failed before crash injection: {exc}\n{process_error}") from exc
             time.sleep(.05)
         assert pause_flag.exists(), "Evaluator never entered the in-flight prediction"
         crashed.kill()
