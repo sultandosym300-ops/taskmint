@@ -45,12 +45,17 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
     tmp_path = Path(tempfile.mkdtemp(prefix="taskmint-evaluator-", dir="/tmp"))
     request.addfinalizer(lambda: shutil.rmtree(tmp_path, ignore_errors=True))
     tmp_path.chmod(0o755)
+    app_root = tmp_path / "application"
+    app_root.mkdir(mode=0o755)
+    shutil.copytree(repo / "evaluator", app_root / "evaluator")
+    shutil.copytree(repo / "tests" / "evaluator_boundary", app_root / "evaluator_boundary")
+    app_root.chmod(0o755)
     root = tmp_path / "protected"
     root.mkdir(mode=0o700)
     (root / "holdouts").mkdir(mode=0o700)
     subprocess.run(["chown", "-R", "10003:10003", str(root)], check=True)
     os.chmod(tmp_path, 0o755)
-    env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(repo), "TASKMINT_EVALUATOR_ROOT": str(root), "HOME": "/tmp"}
+    env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(app_root), "TASKMINT_EVALUATOR_ROOT": str(root), "HOME": "/tmp"}
 
     x = np.array([[0.], [1.], [2.], [3.]], dtype=np.float64)
     y = np.array([0., 1., 2., 3.])
@@ -104,7 +109,7 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
                "artifact": artifact, "artifact_sha256": artifact_sha, "purpose": "confirmatory",
                "expires_at": auth["expires_at"], "authorization_token": auth["authorization_token"]}
 
-    probe = repo / "tests" / "evaluator_boundary" / "http_probe.py"
+    probe = app_root / "evaluator_boundary" / "http_probe.py"
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]
     server_env = env | {"TASKMINT_EVALUATOR_ROOT": str(root)}
@@ -185,7 +190,7 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
         selection_request.write_text(json.dumps({k: v for k, v in payload.items() if k != "authorization_token"}), encoding="utf-8")
         subprocess.run(["chown", "10002:10002", str(selection_request)], check=True)
         selection_request.chmod(0o600)
-        worker = repo / "tests" / "evaluator_boundary" / "selection_probe.py"
+        worker = app_root / "evaluator_boundary" / "selection_probe.py"
         probe_out = as_user("taskmint-selection", [sys.executable, str(worker), str(selection_file), str(root / "holdouts"),
             str(protected_file), str(root / "evaluator.sqlite3"), str(controller_request), str(copy_target),
             base + "/v1/evaluate", str(selection_request)])
