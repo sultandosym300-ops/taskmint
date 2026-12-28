@@ -23,7 +23,7 @@ jobs:
           sudo useradd --system --uid 10003 --no-create-home --shell /usr/sbin/nologin taskmint-evaluator
           sudo useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin taskmint-controller
           sudo useradd --system --uid 10002 --no-create-home --shell /usr/sbin/nologin taskmint-selection
-          sudo usermod --append --groups docker,taskmint-selection taskmint-controller
+          sudo usermod --append --groups docker taskmint-controller
       - name: Make checked-out application code readable to service identities
         run: sudo chmod -R a+rX "$GITHUB_WORKSPACE"
       - name: Run real Linux UID boundary, secure dispatch and evaluator integration tests

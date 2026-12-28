@@ -109,16 +109,18 @@ class IndependentBenchmarkController:
         if not config.get("datasets") or not config.get("seeds") or not config.get("methods"):
             raise ValueError("Benchmark configuration is incomplete")
         protocol_sha = sha256({"protocol": "taskmint.research-independent/1", "config": config})
-        inputs = Path(tempfile.mkdtemp(prefix="taskmint-selection-input-"))
-        outputs = Path(tempfile.mkdtemp(prefix="taskmint-selection-output-"))
+        temporary_root = Path(tempfile.mkdtemp(prefix="taskmint-selection-"))
+        inputs = temporary_root / "input"
+        outputs = temporary_root / "output"
+        inputs.mkdir(mode=0o755)
+        outputs.mkdir(mode=0o777)
         container = "taskmint-selection-" + uuid4().hex[:16]
         docker_process = None
         try:
             inputs.chmod(0o755)
-            # Controller owns the directory and shares only this one output
-            # directory with the selection worker's dedicated group.
-            os.chown(outputs, -1, 10002)
-            outputs.chmod(0o2770)
+            # Only this mount is writable by the worker. Its parent remains
+            # controller-private, so other host users cannot traverse the path.
+            outputs.chmod(0o777)
             holdout_versions = {}
             manifests = []
             for dataset in config["datasets"]:
@@ -263,5 +265,4 @@ class IndependentBenchmarkController:
                 subprocess.run(["docker", "stop", "--time", "1", container],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
                 docker_process.wait(timeout=12)
-            shutil.rmtree(inputs, ignore_errors=True)
-            shutil.rmtree(outputs, ignore_errors=True)
+            shutil.rmtree(temporary_root, ignore_errors=True)
