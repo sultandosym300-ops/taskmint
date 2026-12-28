@@ -182,7 +182,12 @@ def test_evaluator_process_crash_rolls_back_inflight_evaluation_and_retry_seals_
     restarted = _start_evaluator(root, port)
     try:
         assert _get_evaluation_status(base, "attempt", grant["authorization_token"]) == {"status": "NOT_STARTED"}
-        status, sealed = _post_evaluation(base, request)
+        try:
+            status, sealed = _post_evaluation(base, request)
+        except Exception as exc:
+            restarted.terminate()
+            _, process_error = restarted.communicate(timeout=5)
+            raise AssertionError(f"Retry failed after evaluator restart: {exc}\n{process_error}") from exc
         assert status == 200 and sealed["status"] == "SEALED"
         assert sealed["replayed"] is False
         status, replay = _post_evaluation(base, request)
