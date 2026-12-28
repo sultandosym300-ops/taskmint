@@ -38,6 +38,12 @@ def digest(value):
     return hashlib.sha256(value if isinstance(value, bytes) else canonical(value).encode()).hexdigest()
 
 
+def result_signature(authorization_token, result):
+    encoded = canonical(result).encode()
+    return hmac.new(authorization_token.encode(), b"taskmint-evaluator-result-v1:" + encoded,
+                    hashlib.sha256).hexdigest()
+
+
 def connect():
     db = sqlite3.connect(DB, timeout=10, isolation_level=None)
     db.row_factory = sqlite3.Row
@@ -297,15 +303,19 @@ def evaluate(request: EvaluationRequest, authorization: str = Header(default="")
         try:
             predicted = _predict(request.artifact, x, meta["task"], int(meta["classes"]), float(meta["target_mean"]), float(meta["target_scale"]))
             result = {"status": "EVALUATED", "task": meta["task"], "metrics": _score(y, predicted, meta["task"]),
+                      "session_id": grant["session_id"], "owner_id": grant["owner_id"],
+                      "experiment_id": grant["experiment_id"],
                       "dataset_id": grant["dataset_id"], "dataset_sha256": grant["dataset_sha256"],
                       "split_sha256": grant["split_sha256"],
                       "artifact_sha256": request.artifact_sha256, "protocol_sha256": grant["protocol_sha256"],
                       "attempt_id": grant["attempt_id"]}
             encoded = canonical(result)
+            result_hash = digest(encoded.encode())
             db.execute("UPDATE evaluations SET state='SEALED',result_json=?,result_sha256=?,sealed_at=? WHERE token_sha256=? AND state='RUNNING'",
-                       (encoded, digest(encoded.encode()), int(time.time()), token_hash))
-            _audit(db, token_hash, "EVALUATION_SEALED", {"result_sha256": digest(encoded.encode())})
-            return {"status": "SEALED", "result": result, "replayed": False}
+                       (encoded, result_hash, int(time.time()), token_hash))
+            _audit(db, token_hash, "EVALUATION_SEALED", {"result_sha256": result_hash})
+            return {"status": "SEALED", "result": result, "result_sha256": result_hash,
+                    "result_signature": result_signature(request.authorization_token, result), "replayed": False}
         except Exception:
             db.execute("UPDATE evaluations SET state='FAILED' WHERE token_sha256=? AND state='RUNNING'", (token_hash,))
             _audit(db, token_hash, "EVALUATION_FAILED", {"reason": "evaluation exception"})
@@ -328,4 +338,6 @@ def evaluation_status(attempt_id: str, authorization: str = Header(default="")):
         raise HTTPException(503, "Sealed evaluation integrity verification failed")
     with connect() as db:
         _audit(db, token_hash, "SEALED_RESULT_READ", {"attempt_id": attempt_id, "result_sha256": row["result_sha256"]})
-    return {"status": "SEALED", "result": json.loads(row["result_json"])}
+    result = json.loads(row["result_json"])
+    return {"status": "SEALED", "result": result, "result_sha256": row["result_sha256"],
+            "result_signature": result_signature(authorization[7:], result)}

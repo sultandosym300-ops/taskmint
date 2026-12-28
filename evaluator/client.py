@@ -1,7 +1,31 @@
 """Controller-side HTTP client; accepts only scoped one-use capabilities."""
+import hashlib
+import hmac
 import json
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+
+def verify_evaluation_response(response, authorization_token):
+    """Verify a sealed aggregate result against the controller-held grant."""
+    if not isinstance(response, dict) or response.get("status") != "SEALED":
+        raise RuntimeError("Evaluator result is not sealed")
+    result = response.get("result")
+    result_hash = response.get("result_sha256")
+    signature = response.get("result_signature")
+    if not isinstance(result, dict) or not isinstance(result_hash, str) or not isinstance(signature, str):
+        raise RuntimeError("Evaluator result integrity proof is missing")
+    try:
+        encoded = json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("Evaluator result integrity verification failed") from exc
+    actual_hash = hashlib.sha256(encoded).hexdigest()
+    expected_signature = hmac.new(authorization_token.encode(),
+                                  b"taskmint-evaluator-result-v1:" + encoded,
+                                  hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(result_hash, actual_hash) or not hmac.compare_digest(signature, expected_signature):
+        raise RuntimeError("Evaluator result integrity verification failed")
+    return response
 
 
 class EvaluatorClient:
@@ -34,7 +58,7 @@ class EvaluatorClient:
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + request["authorization_token"]}
         try:
             with urlopen(Request(self.base_url + "/v1/evaluate", payload, headers), timeout=self.timeout) as response:
-                return json.loads(response.read())
+                return verify_evaluation_response(json.loads(response.read()), request["authorization_token"])
         except HTTPError as exc:
             raise RuntimeError(f"Evaluator rejected request ({exc.code})") from None
         except (URLError, TimeoutError) as exc:
@@ -45,7 +69,7 @@ class EvaluatorClient:
                       headers={"Authorization": "Bearer " + token})
         try:
             with urlopen(req, timeout=self.timeout) as response:
-                return json.loads(response.read())
+                return verify_evaluation_response(json.loads(response.read()), token)
         except HTTPError as exc:
             raise RuntimeError(f"Evaluator rejected result request ({exc.code})") from None
         except (URLError, TimeoutError) as exc:

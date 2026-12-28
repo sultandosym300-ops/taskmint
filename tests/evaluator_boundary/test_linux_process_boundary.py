@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from evaluator.service import canonical, digest
+from evaluator.client import verify_evaluation_response
 
 
 pytestmark = pytest.mark.skipif(os.environ.get("TASKMINT_LINUX_IDENTITY_TESTS") != "1",
@@ -194,6 +195,7 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
         result = json.loads(controlled.stdout)["body"]
         assert json.loads(controlled.stdout)["status_code"] == 200
         assert result["status"] == "SEALED" and result["result"]["metrics"]["value"] == 0.
+        verify_evaluation_response(result, auth["authorization_token"])
         serialized = json.dumps(result)
         assert "holdout_labels" not in serialized and "labels" not in serialized
         assert set(result["result"]["metrics"]) == {"metric", "value", "rmse", "n"}
