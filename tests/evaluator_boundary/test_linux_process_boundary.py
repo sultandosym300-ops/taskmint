@@ -269,7 +269,11 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request, monkeypatc
         monkeypatch.setenv("TASKMINT_EVALUATOR_URL", base)
         monkeypatch.setenv("TASKMINT_EVALUATOR_CONTROLLER_TOKEN", controller_token)
         monkeypatch.setenv("TASKMINT_SELECTION_IMAGE", os.environ.get("TASKMINT_SELECTION_IMAGE", "taskmint-selection:ci"))
-        benchmark_store = Store(tmp_path / "benchmark.sqlite3", owner="benchmark-owner")
+        benchmark_state = tmp_path / "benchmark-controller-state"
+        benchmark_state.mkdir(mode=0o700)
+        subprocess.run(["chown", "10001:10001", str(benchmark_state)], check=True)
+        benchmark_path = benchmark_state / "benchmark.sqlite3"
+        benchmark_store = Store(benchmark_path, owner="benchmark-owner")
         benchmark_store.setup()
         with benchmark_store.conn() as db:
             db.execute("INSERT INTO users(id,email,password,created) VALUES (?,?,?,?)",
@@ -278,7 +282,6 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request, monkeypatc
         benchmark = benchmark_jobs.create({"datasets": ["wine"], "seeds": [7],
             "methods": ["original", "finetune"], "trials": 1, "epochs": 2,
             "seconds": 1., "hidden": 8, "metric": "auto", "memory_warmup": False})
-        benchmark_path = tmp_path / "benchmark.sqlite3"
         subprocess.run(["chown", "10001:10001", str(benchmark_path)], check=True)
         controller_env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(app_root),
             "TASKMINT_EVALUATOR_URL": base,
