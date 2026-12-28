@@ -53,6 +53,24 @@ class EvaluatorClient:
         except (URLError, TimeoutError) as exc:
             raise RuntimeError("Independent evaluator is unavailable") from exc
 
+    def provision_holdout(self, request, controller_token):
+        """Transfer holdout arrays directly to evaluator-owned storage.
+
+        Call only from trusted preparation/controller code. This method does
+        not retain the controller credential or cache the submitted arrays.
+        """
+        if not isinstance(controller_token, str) or len(controller_token) < 32:
+            raise ValueError("A configured controller credential is required")
+        payload = json.dumps(request, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + controller_token}
+        try:
+            with urlopen(Request(self.base_url + "/v1/admin/holdouts", payload, headers), timeout=self.timeout) as response:
+                return json.loads(response.read())
+        except HTTPError as exc:
+            raise RuntimeError(f"Evaluator holdout provisioning was rejected ({exc.code})") from None
+        except (URLError, TimeoutError) as exc:
+            raise RuntimeError("Independent evaluator is unavailable") from exc
+
     def evaluate(self, request):
         payload = json.dumps(request, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + request["authorization_token"]}

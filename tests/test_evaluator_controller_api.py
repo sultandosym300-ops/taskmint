@@ -67,6 +67,36 @@ def test_controller_grant_api_fails_closed_when_secret_is_missing(monkeypatch, t
         assert db.execute("SELECT COUNT(*) FROM grants").fetchone()[0] == 0
 
 
+def test_authenticated_controller_can_stage_protected_holdout(monkeypatch, tmp_path):
+    root = tmp_path / "protected"
+    monkeypatch.setattr(service, "ROOT", root)
+    monkeypatch.setattr(service, "DB", root / "evaluator.sqlite3")
+    monkeypatch.setattr(service, "DATA", root / "holdouts")
+    controller_token = "controller-secret-" + "x" * 40
+    monkeypatch.setenv("TASKMINT_EVALUATOR_CONTROLLER_TOKEN", controller_token)
+    service.initialize()
+    client = TestClient(service.app)
+    body = {"dataset_id": "fixture-stage", "dataset_sha256": "d" * 64,
+            "task": "regression", "classes": 0, "target_mean": 0., "target_scale": 1.,
+            "x": [[0.], [1.], [2.]], "y": [0., 1., 2.]}
+    denied = client.post("/v1/admin/holdouts", json=body,
+                         headers={"Authorization": "Bearer wrong-controller-secret"})
+    assert denied.status_code == 401
+    response = client.post("/v1/admin/holdouts", json=body,
+                           headers={"Authorization": "Bearer " + controller_token})
+    assert response.status_code == 201
+    identity = response.json()
+    path = service.DATA / f"{identity['dataset_id']}-{identity['split_sha256']}.npz"
+    with np.load(path, allow_pickle=False) as archive:
+        assert np.array_equal(archive["x"], np.asarray(body["x"]))
+        assert np.array_equal(archive["y"], np.asarray(body["y"]))
+        assert json.loads(str(archive["meta"].item()))["dataset_sha256"] == "d" * 64
+    duplicate = client.post("/v1/admin/holdouts", json=body,
+                            headers={"Authorization": "Bearer " + controller_token})
+    assert duplicate.status_code == 200
+    assert duplicate.json()["split_sha256"] == identity["split_sha256"]
+
+
 def test_controller_client_sends_scoped_grant_without_retaining_credential(monkeypatch):
     observed = {}
 
@@ -95,6 +125,36 @@ def test_controller_client_sends_scoped_grant_without_retaining_credential(monke
     assert observed["authorization"].startswith("Bearer private-controller-token")
     assert observed["body"] == {"attempt_id": "a1"}
     assert not hasattr(client, "controller_token")
+
+
+def test_controller_client_stages_holdout_only_to_evaluator(monkeypatch):
+    observed = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            return b'{"split_sha256":"' + b"a" * 64 + b'"}'
+
+    def fake_urlopen(request, timeout):
+        observed["url"] = request.full_url
+        observed["authorization"] = request.get_header("Authorization")
+        observed["body"] = json.loads(request.data)
+        return Response()
+
+    monkeypatch.setattr("evaluator.client.urlopen", fake_urlopen)
+    client = EvaluatorClient()
+    token = "controller-token-" + "x" * 40
+    payload = {"dataset_id": "holdout-v1", "x": [[1.]], "y": [2.]}
+    result = client.provision_holdout(payload, token)
+    assert result["split_sha256"] == "a" * 64
+    assert observed["url"].endswith("/v1/admin/holdouts")
+    assert observed["authorization"] == "Bearer " + token
+    assert observed["body"] == payload
 
 
 def test_worker_environment_does_not_receive_evaluator_credentials():

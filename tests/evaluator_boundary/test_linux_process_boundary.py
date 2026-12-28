@@ -140,6 +140,22 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
         else:
             pytest.fail("Evaluator service did not become healthy under its dedicated UID")
 
+        # Only the authenticated controller can transfer protected holdout data;
+        # the evaluator process writes the payload into its own private storage.
+        api_holdout = {"dataset_id": "controller-staged-v1", "dataset_sha256": "c" * 64,
+                       "task": "regression", "classes": 0, "target_mean": 0., "target_scale": 1.,
+                       "x": [[0.], [1.], [2.]], "y": [0., 1., 2.],
+                       "controller_token": controller_token}
+        staged_by_controller = controller_post(api_holdout, "controller-holdout", "/v1/admin/holdouts")
+        assert staged_by_controller["status_code"] == 201
+        api_holdout_path = root / "holdouts" / (
+            f"controller-staged-v1-{staged_by_controller['body']['split_sha256']}.npz")
+        assert api_holdout_path.stat().st_uid == evaluator_uid and api_holdout_path.stat().st_mode & 0o777 == 0o600
+        denied_api_holdout = as_user("taskmint-selection", [sys.executable, "-c",
+            "from pathlib import Path; Path(__import__('sys').argv[1]).read_bytes()",
+            str(api_holdout_path)], check=False)
+        assert denied_api_holdout.returncode != 0
+
         # The trusted controller UID, rather than the offline evaluator CLI or
         # selection worker, issues a narrowly scoped grant through authenticated IPC.
         controller_grant = {"session_id": "s-api", "owner_id": "o-api", "experiment_id": "e-api",

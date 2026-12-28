@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -120,6 +121,18 @@ class ControllerGrantRequest(BaseModel):
     ttl_seconds: int = Field(default=900, ge=30, le=86400)
 
 
+class ControllerHoldoutRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dataset_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.-]+$")
+    dataset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    task: str = Field(pattern=r"^(classification|regression)$")
+    classes: int = Field(ge=0, le=1000)
+    target_mean: float
+    target_scale: float = Field(gt=0)
+    x: list[list[float]] = Field(min_length=1, max_length=200000)
+    y: list[float] = Field(min_length=1, max_length=200000)
+
+
 def _audit(db, token_hash, event, detail):
     encoded = canonical(detail)
     db.execute("INSERT INTO audit(token_sha256,event,detail_json,created_at,sha256) VALUES(?,?,?,?,?)",
@@ -211,6 +224,77 @@ def health():
     return {"status": "ready", "service": "taskmint-independent-evaluator"}
 
 
+def _require_controller(authorization):
+    expected = os.environ.get("TASKMINT_EVALUATOR_CONTROLLER_TOKEN", "")
+    if len(expected) < 32:
+        raise HTTPException(503, "Controller grant issuance is not configured")
+    if not authorization.startswith("Bearer ") or not hmac.compare_digest(authorization[7:], expected):
+        raise HTTPException(401, "Trusted controller authentication required")
+
+
+@app.post("/v1/admin/holdouts")
+def provision_controller_holdout(request: ControllerHoldoutRequest, authorization: str = Header(default="")):
+    """Provision evaluator-owned holdout arrays from the trusted controller."""
+    _require_controller(authorization)
+    try:
+        x = np.asarray(request.x, dtype=np.float64)
+        y_input = np.asarray(request.y, dtype=np.float64)
+        if (x.ndim != 2 or y_input.ndim != 1 or len(x) != len(y_input) or x.shape[1] < 1 or
+                not np.isfinite(x).all() or not np.isfinite(y_input).all() or
+                not math.isfinite(request.target_mean) or not math.isfinite(request.target_scale) or
+                (request.task == "classification" and
+                 (request.classes < 2 or np.any(y_input != np.floor(y_input)) or
+                  np.any(y_input < 0) or np.any(y_input >= request.classes))) or
+                (request.task == "regression" and request.classes != 0)):
+            raise ValueError("Holdout arrays or metadata are inconsistent")
+        y = y_input.astype(np.int64) if request.task == "classification" else y_input
+        meta = {"dataset_id": request.dataset_id, "dataset_sha256": request.dataset_sha256,
+                "task": request.task, "classes": request.classes,
+                "target_mean": request.target_mean, "target_scale": request.target_scale}
+        encoded_input = canonical({"x": request.x, "y": request.y, "meta": meta}).encode()
+        if len(encoded_input) > 32_000_000:
+            raise HTTPException(413, "Protected holdout exceeds provisioning limit")
+    except HTTPException:
+        raise
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(422, "Holdout arrays or metadata are malformed") from exc
+
+    split_sha = digest(x.astype("<f8").tobytes() + y.astype("<f8").tobytes() + canonical(meta).encode())
+    destination = DATA / f"{request.dataset_id}-{split_sha}.npz"
+    created = False
+    if not destination.exists():
+        temporary = DATA / (".incoming-" + secrets.token_hex(12) + ".npz")
+        try:
+            np.savez_compressed(temporary, x=x, y=y, meta=np.asarray(canonical(meta)))
+            temporary.chmod(0o600)
+            try:
+                os.link(temporary, destination)
+                created = True
+            except FileExistsError:
+                pass
+        finally:
+            temporary.unlink(missing_ok=True)
+    try:
+        with np.load(destination, allow_pickle=False) as archive:
+            stored_x = np.asarray(archive["x"], dtype=np.float64)
+            stored_y = np.asarray(archive["y"])
+            stored_meta = json.loads(str(archive["meta"].item()))
+        actual = digest(stored_x.astype("<f8").tobytes() + stored_y.astype("<f8").tobytes() + canonical(stored_meta).encode())
+        if actual != split_sha or stored_meta != meta:
+            raise ValueError("Stored holdout identity differs from submitted data")
+    except (OSError, ValueError, KeyError, json.JSONDecodeError, zipfile.BadZipFile) as exc:
+        raise HTTPException(503, "Protected holdout could not be verified after provisioning") from exc
+
+    audit_key = digest(("holdout:" + request.dataset_id + ":" + split_sha).encode())
+    with connect() as db:
+        _audit(db, audit_key, "HOLDOUT_PROVISIONED", {"dataset_id": request.dataset_id,
+            "dataset_sha256": request.dataset_sha256, "split_sha256": split_sha,
+            "rows": int(len(y)), "created": created})
+    return JSONResponse(status_code=201 if created else 200,
+                        content={"dataset_id": request.dataset_id, "dataset_sha256": request.dataset_sha256,
+                                 "split_sha256": split_sha, "rows": int(len(y)), "replayed": not created})
+
+
 @app.post("/v1/admin/grants", status_code=201)
 def create_controller_grant(request: ControllerGrantRequest, authorization: str = Header(default="")):
     """Issue one artifact-scoped capability to the trusted controller only.
@@ -218,11 +302,7 @@ def create_controller_grant(request: ControllerGrantRequest, authorization: str 
     The master token belongs in controller/evaluator service configuration. It
     must never be copied into selection-worker configuration or job payloads.
     """
-    expected = os.environ.get("TASKMINT_EVALUATOR_CONTROLLER_TOKEN", "")
-    if len(expected) < 32:
-        raise HTTPException(503, "Controller grant issuance is not configured")
-    if not authorization.startswith("Bearer ") or not hmac.compare_digest(authorization[7:], expected):
-        raise HTTPException(401, "Trusted controller authentication required")
+    _require_controller(authorization)
 
     token = secrets.token_urlsafe(32)
     token_hash = digest(token.encode())
