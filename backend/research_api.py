@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from research.session import SessionRepository
 from research.orchestrator import Orchestrator
 from research.gaps import detect_gaps
+from research.planner import AutonomousResearchPlanner
 
 SessionId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 
@@ -119,6 +120,10 @@ def router(store):
     def gaps(ident: SessionId, request: Request):
         scoped = request_store(request)
         return {"session": ident, "gaps": detect_gaps(scoped, ident)}
+
+    @routes.get("/{ident}/plan")
+    def plan(ident: SessionId, request: Request):
+        return AutonomousResearchPlanner(request_store(request)).plan_next(ident)
 
     @routes.get("/{ident}/evidence")
     def evidence(ident: SessionId, request: Request):

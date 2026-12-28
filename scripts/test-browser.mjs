@@ -15,7 +15,7 @@ try{await access(python);}catch{python=process.env.TASKMINT_PYTHON||(process.pla
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function freePort(){const server=createServer();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port;}
 async function stop(child){if(child.exitCode!==null)return;if(process.platform==='win32'){await new Promise(resolve=>{const killer=spawn('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});killer.once('exit',resolve);killer.once('error',resolve);});}else child.kill('SIGTERM');}
-for(const [suite,files] of [['regression',['demo.spec.ts','taskmint.spec.ts','benchmark.spec.ts','scientist.spec.ts']],['platform',['platform10.spec.ts','presentation-resolution.spec.ts']]]){
+for(const [suite,files] of [['regression',['demo.spec.ts','taskmint.spec.ts','benchmark.spec.ts','scientist.spec.ts','research-sessions.spec.ts']],['platform',['platform10.spec.ts','presentation-resolution.spec.ts']]]){
  const port=await freePort();
  const serverLog=createWriteStream(path.join(evidence,suite+'-server.log'));
  const server=spawn(python,['-m','uvicorn','backend.main:app','--host','127.0.0.1','--port',String(port)],{cwd:root,env:{...process.env,TASKMINT_DB:path.join(evidence,suite+'.sqlite3')},windowsHide:true,stdio:['ignore','pipe','pipe']});

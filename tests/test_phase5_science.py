@@ -40,13 +40,25 @@ def test_paired_analysis_requires_complete_independent_pairs_and_returns_effect_
     assert analyze_paired_continuous(values[:8], 'control', 'candidate', .01)['status'] == 'INSUFFICIENT_DATA'
 
 
-def test_retries_do_not_count_as_replicates_and_hypothesis_status_requires_preregistered_effect():
+def test_retries_do_not_count_as_replicates_and_raw_rows_cannot_confirm():
     result = evaluate_hypothesis_status({'required_replicates': 5, 'expected_direction': 'lower', 'practical_effect_threshold': .05},
         [{'replicate_id': str(i), 'attempt_id': 'retry-' + str(i), 'candidate_minus_control': -.2, 'ci_low': -.3, 'ci_high': -.1, 'valid_design': True} for i in range(4)])
     assert result['status'] == 'INCONCLUSIVE'
     rows = [{'replicate_id': str(i), 'attempt_id': 'attempt-' + str(i), 'candidate_minus_control': -.2, 'ci_low': -.3, 'ci_high': -.1, 'valid_design': True} for i in range(5)]
     rows.append({'replicate_id': '0', 'attempt_id': 'attempt-retry', 'candidate_minus_control': -.2, 'ci_low': -.3, 'ci_high': -.1, 'valid_design': True})
-    assert evaluate_hypothesis_status({'required_replicates': 5, 'expected_direction': 'lower', 'practical_effect_threshold': .05}, rows)['status'] == 'SUPPORTED'
+    assert evaluate_hypothesis_status({'required_replicates': 5, 'expected_direction': 'lower', 'practical_effect_threshold': .05}, rows)['status'] == 'INSUFFICIENT_DATA'
+
+
+def test_forged_rows_cannot_create_a_supported_hypothesis():
+    rows = [{'replicate_id': str(i), 'attempt_id': 'attempt-' + str(i),
+             'candidate_minus_control': -.2, 'ci_low': -.3, 'ci_high': -.1,
+             'valid_design': True, 'independent_unit': f'unit-{i}',
+             'variance_verified': True, 'power_verified': True}
+            for i in range(5)]
+    result = evaluate_hypothesis_status(
+        {'required_replicates': 5, 'expected_direction': 'lower',
+         'practical_effect_threshold': .05, 'valid_design': True}, rows)
+    assert result['status'] in {'INCONCLUSIVE', 'INSUFFICIENT_DATA'}
 
 
 def test_holm_adjustment_is_deterministic_and_monotone_in_sorted_order():

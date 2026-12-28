@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import secrets
 import time
 from uuid import uuid4
@@ -40,8 +39,8 @@ class Orchestrator:
                 checkpoint = db.execute("SELECT payload,sha256,fencing FROM research_checkpoints WHERE attempt=? ORDER BY sequence DESC LIMIT 1", (attempt,)).fetchone()
                 current = db.execute("SELECT fencing FROM research_attempts WHERE id=?", (attempt,)).fetchone()[0]
                 valid = bool(checkpoint and hashlib.sha256(checkpoint["payload"]).hexdigest() == checkpoint["sha256"] and checkpoint["fencing"] == current)
-                db.execute("UPDATE research_attempts SET state='NEEDS_REVIEW',fencing=fencing+1,worker=NULL,lease_expires=NULL WHERE id=? AND state='LEASED'", (attempt,))
-            return {"expired_attempts": len(expired), "resume_supported": False}
+                db.execute("UPDATE research_attempts SET state='QUARANTINED',fencing=fencing+1,lease_expires=NULL WHERE id=? AND state='LEASED'", (attempt,))
+            return {"expired_attempts": len(expired), "quarantined_attempts": len(expired), "resume_supported": False}
 
     def add_hypothesis(self, session, assertion, independent, dependent, control, expected_direction,
                        practical_threshold, alternatives=(), required_replicates=5, status="DRAFT", supersedes=None):
@@ -95,7 +94,7 @@ class Orchestrator:
                    "SUPPORTED": set(), "REJECTED": set(), "INCONCLUSIVE": set(), "CONFLICTING_EVIDENCE": set(), "ABANDONED": set()}
         with self.store.conn() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT h.*,s.session FROM research_hypotheses h JOIN research_sessions s ON s.id=h.session WHERE h.id=? AND h.owner=?", (hypothesis, self.store.owner)).fetchone()
+            row = db.execute("SELECT h.*,h.session AS session FROM research_hypotheses h WHERE h.id=? AND h.owner=?", (hypothesis, self.store.owner)).fetchone()
             if not row:
                 raise KeyError("Hypothesis not found")
             latest = db.execute("SELECT status FROM research_hypothesis_events WHERE hypothesis=? ORDER BY seq DESC LIMIT 1", (hypothesis,)).fetchone()[0]
@@ -107,9 +106,13 @@ class Orchestrator:
                 if not ready:
                     raise ValueError("A hypothesis can enter TESTING only after an accepted experiment is actually dispatched")
             if target in {"SUPPORTED", "REJECTED", "INCONCLUSIVE", "CONFLICTING_EVIDENCE"}:
-                ev = db.execute("SELECT payload FROM research_evidence WHERE id=? AND session=? AND owner=?", (evidence.get("evidence_id"), row["session"], self.store.owner)).fetchone()
+                if target in {"SUPPORTED", "REJECTED", "CONFLICTING_EVIDENCE"}:
+                    raise ValueError("Conclusive statistical statuses are unavailable until a validated confirmatory analysis is implemented")
+                ev = db.execute("SELECT kind,payload FROM research_evidence WHERE id=? AND session=? AND owner=?", (evidence.get("evidence_id"), row["session"], self.store.owner)).fetchone()
                 if not ev:
                     raise ValueError("Scientific conclusion requires persisted evidence")
+                if ev["kind"] != "STATISTICAL_RESULT":
+                    raise ValueError("Hypothesis status requires persisted preregistered statistical evidence")
                 data = json.loads(ev["payload"])
                 if data.get("analysis_status") not in {"ANALYZED", "INSUFFICIENT_DATA"} or data.get("hypothesis_status") != target:
                     raise ValueError("Requested status does not match deterministic evidence classification")
@@ -299,8 +302,8 @@ class Orchestrator:
                 raise KeyError("Budget reservation not found")
             if row["state"] == "CLOSED":
                 return {"state": "CLOSED", "released": False}
-            if row["state"] == "RUNNING" and not worker_terminated:
-                raise RuntimeError("Cannot release a running reservation until process-tree termination is verified")
+            if row["state"] == "RUNNING":
+                raise RuntimeError("Cannot release a running reservation without a supervisor termination receipt; a caller boolean is not proof")
             if row["state"] not in {"RESERVED", "RUNNING"}:
                 return {"state": row["state"], "released": False}
             db.execute("UPDATE research_budget_reservations SET state='RELEASED',updated=? WHERE id=?", (now(), reservation))
@@ -482,8 +485,9 @@ class Orchestrator:
             row = db.execute("SELECT a.*,e.owner,r.experiment FROM research_attempts a JOIN research_replicates r ON r.id=a.replicate JOIN research_experiments e ON e.id=r.experiment WHERE a.id=? AND e.owner=?", (attempt, self.store.owner)).fetchone()
             if not row:
                 raise KeyError("Attempt not found")
-            if row["state"] != "LEASED" or row["worker"] != worker or row["fencing"] != fencing or row["lease_expires"] <= time.time():
-                raise RuntimeError("Stale worker cannot commit a result")
+            if (row["state"] != "LEASED" or row["worker"] != worker or row["fencing"] != fencing or
+                    row["lease_expires"] <= time.time() or row["cancel_requested"]):
+                raise RuntimeError("Stale, expired, or cancelled worker cannot commit a result")
             rep = db.execute("SELECT result FROM research_replicates WHERE id=?", (row["replicate"],)).fetchone()
             if rep["result"] is not None:
                 raise ValueError("A replicate can contribute at most one terminal observation")
@@ -505,25 +509,14 @@ class Orchestrator:
                 return {"state": row["state"], "recovered": False}
             checkpoint = db.execute("SELECT * FROM research_checkpoints WHERE attempt=? ORDER BY sequence DESC LIMIT 1", (attempt,)).fetchone()
             valid = checkpoint is not None and hashlib.sha256(checkpoint["payload"]).hexdigest() == checkpoint["sha256"] and checkpoint["fencing"] == row["fencing"]
-            state = "NEEDS_REVIEW"
-            db.execute("UPDATE research_attempts SET state=?,fencing=fencing+1,worker=NULL,lease_expires=NULL WHERE id=? AND fencing=?", (state, attempt, row["fencing"]))
+            state = "QUARANTINED"
+            db.execute("UPDATE research_attempts SET state=?,fencing=fencing+1,lease_expires=NULL WHERE id=? AND fencing=?", (state, attempt, row["fencing"]))
             return {"state": state, "recovered": True, "checkpoint_verified": bool(valid),
-                    "resume_supported": False, "reason": "fenced after lease expiry; checkpoint verification does not establish optimizer, RNG, and progress completeness"}
+                    "resume_supported": False, "reason": "fenced after lease expiry; process termination is unverified and checkpoint completeness is not established"}
 
     def retry_attempt(self, attempt, process_tree_terminated=False):
-        if not process_tree_terminated:
-            raise RuntimeError("Retry requires verified process-tree termination")
-        with self.store.conn() as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT a.state,a.replicate,e.owner,r.result FROM research_attempts a JOIN research_replicates r ON r.id=a.replicate JOIN research_experiments e ON e.id=r.experiment WHERE a.id=? AND e.owner=?", (attempt, self.store.owner)).fetchone()
-            if not row:
-                raise KeyError("Attempt not found")
-            if row["state"] != "NEEDS_REVIEW" or row["result"] is not None:
-                raise ValueError("Only an unresolved attempt with no replicate result can be retried")
-            number = db.execute("SELECT MAX(attempt_no)+1 FROM research_attempts WHERE replicate=?", (row["replicate"],)).fetchone()[0]
-            new = uuid4().hex
-            db.execute("INSERT INTO research_attempts(id,replicate,attempt_no,state,created) VALUES (?,?,?,'QUEUED',?)", (new, row["replicate"], number, now()))
-            return {"attempt_id": new, "replicate_id": row["replicate"], "attempt_no": number, "independent_replicate_added": False}
+        del attempt, process_tree_terminated
+        raise RuntimeError("Retry is unavailable: no integrated supervisor termination receipt can prove the process tree stopped")
 
     def reserve_holdout(self, session, experiment, holdout_key, candidate_sha256, analysis_plan, evaluation_family):
         """Global one-use holdout lock; uniqueness is independent of protocol/family keys."""
@@ -545,6 +538,9 @@ class Orchestrator:
                 "evaluation_family": evaluation_family}).encode()).hexdigest()
             previous = db.execute("SELECT * FROM research_holdout_reservations WHERE holdout_key=?", (holdout_key,)).fetchone()
             if previous:
+                if (previous["owner"] != self.store.owner or previous["session"] != session or
+                        previous["experiment"] != experiment):
+                    raise ValueError("This holdout reservation belongs to a different owner, session, or experiment")
                 if previous["evaluation_key"] != evaluation_key:
                     raise ValueError("This holdout is already reserved or consumed for a different candidate, protocol, or evaluation family")
                 sealed = db.execute("SELECT result,result_sha256 FROM research_sealed_evaluations WHERE holdout=?", (previous["id"],)).fetchone()
@@ -568,46 +564,9 @@ class Orchestrator:
                     "authorization_token": token, "replayed": False}
 
     def begin_holdout_evaluation(self, session, holdout_id, token, evaluator_pid):
-        if type(evaluator_pid) is not int or evaluator_pid < 1 or evaluator_pid == os.getpid():
-            raise ValueError("Evaluator must be a separate operating-system process")
-        try:
-            import psutil
-            evaluator = psutil.Process(evaluator_pid)
-            if not evaluator.is_running():
-                raise ValueError("Evaluator process is not running")
-        except (psutil.NoSuchProcess, psutil.AccessDenied) as exc:
-            raise ValueError("Evaluator process identity cannot be verified") from exc
-        with self.store.conn() as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM research_holdout_reservations WHERE id=? AND session=? AND owner=?", (holdout_id, session, self.store.owner)).fetchone()
-            if not row:
-                raise KeyError("Holdout reservation not found")
-            if row["state"] != "RESERVED" or not secrets.compare_digest(row["authorization_sha256"], hashlib.sha256(token.encode()).hexdigest()):
-                raise ValueError("Invalid, expired, or already consumed holdout authorization")
-            # A live separate PID is identity checking, not a sandbox attestation. No test
-            # bytes may be exposed until platform process restrictions are verified.
-            changed = db.execute("UPDATE research_holdout_reservations SET state='EVALUATING',evaluator_pid=?,updated=? WHERE id=? AND state='RESERVED'",
-                                 (evaluator_pid, now(), holdout_id)).rowcount
-            if changed != 1:
-                raise RuntimeError("Holdout reservation was concurrently consumed")
-            detail = canonical({"pid": evaluator_pid, "authorization_consumed": True})
-            db.execute("INSERT INTO research_test_access_events(holdout,evaluation_key,event,evaluator_pid,at,detail,sha256) VALUES (?,?,?,?,?,?,?)",
-                (holdout_id, row["evaluation_key"], "EVALUATOR_AUTHORIZED", evaluator_pid, now(), detail, hashlib.sha256(detail.encode()).hexdigest()))
-            return {"holdout_id": holdout_id, "evaluation_key": row["evaluation_key"], "state": "EVALUATING"}
+        del session, holdout_id, token, evaluator_pid
+        raise RuntimeError("An OS-isolated evaluator is not integrated; holdout evaluation is unavailable")
 
     def seal_holdout_evaluation(self, session, holdout_id, evaluator_pid, result):
-        encoded = canonical(result)
-        digest = hashlib.sha256(encoded.encode()).hexdigest()
-        with self.store.conn() as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM research_holdout_reservations WHERE id=? AND session=? AND owner=?", (holdout_id, session, self.store.owner)).fetchone()
-            if not row:
-                raise KeyError("Holdout reservation not found")
-            if row["state"] != "EVALUATING" or row["evaluator_pid"] != evaluator_pid:
-                raise ValueError("Evaluator identity does not own this holdout reservation")
-            db.execute("INSERT INTO research_sealed_evaluations VALUES (?,?,?, ?,?)", (holdout_id, row["evaluation_key"], encoded, digest, now()))
-            db.execute("UPDATE research_holdout_reservations SET state='SEALED',updated=? WHERE id=? AND state='EVALUATING'", (now(), holdout_id))
-            detail = canonical({"pid": evaluator_pid, "result_sha256": digest})
-            db.execute("INSERT INTO research_test_access_events(holdout,evaluation_key,event,evaluator_pid,at,detail,sha256) VALUES (?,?,?,?,?,?,?)",
-                (holdout_id, row["evaluation_key"], "EVALUATION_SEALED", evaluator_pid, now(), detail, hashlib.sha256(detail.encode()).hexdigest()))
-        return {"holdout_id": holdout_id, "evaluation_key": row["evaluation_key"], "result_sha256": digest, "state": "SEALED"}
+        del session, holdout_id, evaluator_pid, result
+        raise RuntimeError("An OS-isolated evaluator is not integrated; sealed results cannot be published")

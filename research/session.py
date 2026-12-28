@@ -148,7 +148,7 @@ class SessionRepository:
                     db.execute("UPDATE research_attempts SET cancel_requested=1 WHERE replicate IN (SELECT r.id FROM research_replicates r JOIN research_experiments e ON e.id=r.experiment WHERE e.session=? AND e.owner=?) AND state IN ('QUEUED','LEASED')", (ident, self.store.owner))
                     db.execute("UPDATE research_attempts SET state='CANCELLED' WHERE replicate IN (SELECT r.id FROM research_replicates r JOIN research_experiments e ON e.id=r.experiment WHERE e.session=? AND e.owner=?) AND state='QUEUED'", (ident, self.store.owner))
                 if target in {"STOPPED", "CANCELLED", "FAILED"}:
-                    active_attempt = db.execute("SELECT 1 FROM research_attempts a JOIN research_replicates r ON r.id=a.replicate JOIN research_experiments e ON e.id=r.experiment WHERE e.session=? AND e.owner=? AND a.state='LEASED' LIMIT 1", (ident, self.store.owner)).fetchone()
+                    active_attempt = db.execute("SELECT 1 FROM research_attempts a JOIN research_replicates r ON r.id=a.replicate JOIN research_experiments e ON e.id=r.experiment WHERE e.session=? AND e.owner=? AND a.state IN ('LEASED','QUARANTINED') LIMIT 1", (ident, self.store.owner)).fetchone()
                     if active_attempt:
                         raise InvalidTransition("A worker remains leased; cancellation cannot finish before verified process termination")
                     running_reservation = db.execute("SELECT 1 FROM research_budget_reservations WHERE session=? AND state='RUNNING' LIMIT 1", (ident,)).fetchone()

@@ -74,6 +74,40 @@ def test_session_dispatch_fails_closed_without_sealed_evaluator_capability(tmp_p
         repo.transition(row['id'], 'READY', 'RUNNING', {'approved_experiments': ['a' * 32]})
 
 
+def test_planner_ranks_persisted_next_actions_and_records_idempotent_decision(tmp_path):
+    from research.planner import AutonomousResearchPlanner
+    store = Store(tmp_path / 'phase5-planner.sqlite', owner='owner-a')
+    store.setup()
+    with store.conn() as db:
+        db.execute("INSERT INTO users(id,email,password,created) VALUES ('owner-a','planner@example.test','x','now')")
+    session = SessionRepository(store).create('Compare optimizer methods on a frozen dataset')
+    planner = AutonomousResearchPlanner(store)
+    first = planner.plan_next(session['id'])
+    again = planner.plan_next(session['id'])
+    assert first['selected_action']['kind'] == 'DEFINE_HYPOTHESIS'
+    assert first['decision_id'] == again['decision_id']
+    assert first == again
+    events = SessionRepository(store).events(session['id'])
+    decisions = [row for row in events if row['actor'] == 'research-planner']
+    assert len(decisions) == 1
+    assert decisions[0]['payload']['selected_action'] == first['selected_action']
+
+
+def test_planner_uses_existing_hypothesis_and_explains_protocol_blocker(tmp_path):
+    from research.planner import AutonomousResearchPlanner
+    from research.orchestrator import Orchestrator
+    store = Store(tmp_path / 'phase5-planner.sqlite', owner='owner-a')
+    store.setup()
+    with store.conn() as db:
+        db.execute("INSERT INTO users(id,email,password,created) VALUES ('owner-a','planner@example.test','x','now')")
+    session = SessionRepository(store).create('Compare two methods')
+    hypothesis = Orchestrator(store).add_hypothesis(session['id'], 'Method A improves loss', 'method', 'loss', 'baseline', 'lower', .02)
+    decision = AutonomousResearchPlanner(store).plan_next(session['id'])
+    assert decision['selected_action']['kind'] == 'CAPTURE_SOURCE_SNAPSHOT'
+    assert hypothesis['id'] in decision['selected_action']['evidence_ids']
+    assert any(row['kind'] == 'DESIGN_EXPERIMENT' and not row['eligible'] for row in decision['candidates'])
+
+
 def test_phase5_session_api_requires_auth_and_creates_assisted_session(tmp_path):
     with TestClient(create_app(tmp_path / 'phase5-api.sqlite', False)) as client:
         assert client.get('/api/v1/research/sessions').status_code == 401
