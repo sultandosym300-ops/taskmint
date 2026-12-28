@@ -55,7 +55,9 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
     (root / "holdouts").mkdir(mode=0o700)
     subprocess.run(["chown", "-R", f"{evaluator_uid}:{evaluator_gid}", str(root)], check=True)
     os.chmod(tmp_path, 0o755)
-    env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(app_root), "TASKMINT_EVALUATOR_ROOT": str(root), "HOME": "/tmp"}
+    controller_token = "controller-test-secret-" + "x" * 40
+    env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(app_root), "TASKMINT_EVALUATOR_ROOT": str(root),
+           "TASKMINT_EVALUATOR_CONTROLLER_TOKEN": controller_token, "HOME": "/tmp"}
 
     x = np.array([[0.], [1.], [2.], [3.]], dtype=np.float64)
     y = np.array([0., 1., 2., 3.])
@@ -120,12 +122,12 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     base = f"http://127.0.0.1:{port}"
 
-    def controller_post(value, suffix):
+    def controller_post(value, suffix, endpoint="/v1/evaluate"):
         path = tmp_path / f"controller-{suffix}.json"
         path.write_text(json.dumps(value), encoding="utf-8")
         subprocess.run(["chown", "10001:10001", str(path)], check=True)
         path.chmod(0o600)
-        output = as_user("taskmint-controller", [sys.executable, str(probe), base + "/v1/evaluate", "POST", str(path)])
+        output = as_user("taskmint-controller", [sys.executable, str(probe), base + endpoint, "POST", str(path)])
         return json.loads(output.stdout)
 
     try:
@@ -136,6 +138,28 @@ def test_real_linux_identity_boundary_and_one_use_evaluation(request):
                 time.sleep(.1)
         else:
             pytest.fail("Evaluator service did not become healthy under its dedicated UID")
+
+        # The trusted controller UID, rather than the offline evaluator CLI or
+        # selection worker, issues a narrowly scoped grant through authenticated IPC.
+        controller_grant = {"session_id": "s-api", "owner_id": "o-api", "experiment_id": "e-api",
+                            "attempt_id": "a-api", "protocol_sha256": "f" * 64,
+                            "dataset_id": info["dataset_id"], "dataset_sha256": info["dataset_sha256"],
+                            "split_sha256": info["split_sha256"], "artifact_sha256": "9" * 64,
+                            "purpose": "benchmark_holdout", "ttl_seconds": 300,
+                            "controller_token": controller_token}
+        issued = controller_post(controller_grant, "controller-grant", "/v1/admin/grants")
+        assert issued["status_code"] == 201
+        assert issued["body"]["scope"]["attempt_id"] == "a-api"
+        assert issued["body"]["scope"]["artifact_sha256"] == "9" * 64
+        selection_admin_request = tmp_path / "selection-admin-request.json"
+        selection_admin_request.write_text(json.dumps({k: v for k, v in controller_grant.items()
+                                                       if k != "controller_token"}), encoding="utf-8")
+        subprocess.run(["chown", "10002:10002", str(selection_admin_request)], check=True)
+        selection_admin_request.chmod(0o600)
+        denied_admin = as_user("taskmint-selection", [sys.executable, str(probe),
+            base + "/v1/admin/grants", "POST", str(selection_admin_request)])
+        assert json.loads(denied_admin.stdout)["status_code"] == 401
+        print("PASS: evaluator grants are issued over authenticated IPC by controller UID only")
 
         # Request scope, expiration, and artifact bytes are checked before the one-use grant is consumed.
         for field, bad_value in (("session_id", "other-session"), ("owner_id", "other-owner"),

@@ -5,6 +5,8 @@ services:
       dockerfile: evaluator/Dockerfile
     image: taskmint-evaluator:local
     user: "10003:10003"
+    environment:
+      TASKMINT_EVALUATOR_CONTROLLER_TOKEN: ${TASKMINT_EVALUATOR_CONTROLLER_TOKEN:?Set a private controller credential before starting the evaluator}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

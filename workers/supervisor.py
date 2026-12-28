@@ -47,6 +47,15 @@ def terminate_family(child):
     child.wait(timeout=4)
 
 
+def benchmark_worker_environment(parent=None):
+    """Copy runtime settings without forwarding reusable evaluator credentials."""
+    env = dict(os.environ if parent is None else parent)
+    for name in tuple(env):
+        if name.startswith("TASKMINT_EVALUATOR_") and any(part in name for part in ("TOKEN", "SECRET", "KEY")):
+            env.pop(name, None)
+    return env
+
+
 class Supervisor:
     def __init__(self, store):
         self.store = store
@@ -97,7 +106,7 @@ class Supervisor:
         from backend.benchmarks import Benchmarks
         jobs = Benchmarks(self.store)
         from backend.process_limits import CapabilityUnavailable, launch_limited
-        env = os.environ.copy()
+        env = benchmark_worker_environment()
         for name in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
             env[name] = '1'
         config = job['config']

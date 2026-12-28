@@ -6,6 +6,7 @@ import hmac
 import json
 import math
 import os
+import secrets
 import sqlite3
 import time
 import zipfile
@@ -97,6 +98,22 @@ class EvaluationRequest(BaseModel):
     authorization_token: str = Field(min_length=32, max_length=256)
 
 
+class ControllerGrantRequest(BaseModel):
+    """Narrow grant request accepted only from the trusted controller."""
+    model_config = ConfigDict(extra="forbid")
+    session_id: str = Field(min_length=1, max_length=128)
+    owner_id: str = Field(min_length=1, max_length=128)
+    experiment_id: str = Field(min_length=1, max_length=128)
+    attempt_id: str = Field(min_length=1, max_length=128)
+    protocol_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    dataset_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.-]+$")
+    dataset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    split_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    artifact_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    purpose: str = Field(pattern=r"^(confirmatory|benchmark_holdout)$")
+    ttl_seconds: int = Field(default=900, ge=30, le=86400)
+
+
 def _audit(db, token_hash, event, detail):
     encoded = canonical(detail)
     db.execute("INSERT INTO audit(token_sha256,event,detail_json,created_at,sha256) VALUES(?,?,?,?,?)",
@@ -186,6 +203,46 @@ def health():
     if not DB.exists():
         raise HTTPException(503, "Evaluator storage is unavailable")
     return {"status": "ready", "service": "taskmint-independent-evaluator"}
+
+
+@app.post("/v1/admin/grants", status_code=201)
+def create_controller_grant(request: ControllerGrantRequest, authorization: str = Header(default="")):
+    """Issue one artifact-scoped capability to the trusted controller only.
+
+    The master token belongs in controller/evaluator service configuration. It
+    must never be copied into selection-worker configuration or job payloads.
+    """
+    expected = os.environ.get("TASKMINT_EVALUATOR_CONTROLLER_TOKEN", "")
+    if len(expected) < 32:
+        raise HTTPException(503, "Controller grant issuance is not configured")
+    if not authorization.startswith("Bearer ") or not hmac.compare_digest(authorization[7:], expected):
+        raise HTTPException(401, "Trusted controller authentication required")
+
+    token = secrets.token_urlsafe(32)
+    token_hash = digest(token.encode())
+    expires_at = int(time.time()) + request.ttl_seconds
+    values = request.model_dump(exclude={"ttl_seconds"})
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not (DATA / f"{request.dataset_id}-{request.split_sha256}.npz").is_file():
+            raise HTTPException(404, "Protected dataset and split identity are not provisioned")
+        try:
+            db.execute("INSERT INTO grants VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0)",
+                       (token_hash, request.session_id, request.owner_id, request.experiment_id,
+                        request.attempt_id, request.protocol_sha256, request.dataset_id,
+                        request.dataset_sha256, request.split_sha256, request.artifact_sha256,
+                        request.purpose, expires_at))
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "An evaluation grant already exists for this attempt scope") from None
+        _audit(db, token_hash, "AUTHORIZATION_GRANTED", {
+            "session_id": request.session_id, "owner_id": request.owner_id,
+            "experiment_id": request.experiment_id, "attempt_id": request.attempt_id,
+            "dataset_id": request.dataset_id, "dataset_sha256": request.dataset_sha256,
+            "split_sha256": request.split_sha256, "artifact_sha256": request.artifact_sha256,
+            "purpose": request.purpose, "expires_at": expires_at,
+        })
+    return {"authorization_token": token, "expires_at": expires_at,
+            "scope": values, "replayed": False}
 
 
 @app.post("/v1/evaluate")
